@@ -2866,6 +2866,37 @@ static void desenhar_cartas_da_mesa(const Partida *partida)
     }
 }
 
+/**
+ * As suas cartas junto com o board, da maior para a menor, no vão entre as
+ * duas mãos. Quem ordena é o Insertion Sort da lista encadeada, por
+ * mao_cartas_ordenadas.
+ */
+static void desenhar_mao_ordenada(const Partida *partida)
+{
+    const Mao *mao = &partida->mao;
+    PokerCard ordenadas[MAO_CARTAS_ORDENADAS];
+    size_t quantidade;
+    float largura;
+
+    /* Só a partir do flop, e nunca antes de as cartas virarem na mesa. */
+    if (mao->cartas_no_board < 3 || animacoes_ativas() ||
+        animacoes_board_frentes() < (int)mao->cartas_no_board)
+        return;
+
+    quantidade = mao_cartas_ordenadas(mao, TORNEIO_ASSENTO_JOGADOR, ordenadas);
+    if (quantidade == 0)
+        return;
+
+    largura = (float)quantidade * 35.0f - 3.0f;
+    desenhar_texto_centralizado("SUA MÃO ORDENADA", 446, 14, PAINEL_OURO);
+
+    for (size_t i = 0; i < quantidade; i++) {
+        float x = ((float)LARGURA_TELA - largura) / 2.0f + (float)i * 35.0f;
+
+        cartas_desenhar_indice(ordenadas[i], (Rectangle){ x, 466.0f, 32.0f, 58.0f });
+    }
+}
+
 static void desenhar_carta_ampliada(void)
 {
     if (carta_marcada_ampliada < 0)
@@ -2961,6 +2992,7 @@ void interface_mesa_desenhar(const Partida *partida, PokerChips aposta_escolhida
                       terminou ? partida->torneio.fichas_adversario : mesa->player[TORNEIO_ASSENTO_ADVERSARIO].chips);
 
     desenhar_cartas_da_mesa(partida);
+    desenhar_mao_ordenada(partida);
     animacoes_desenhar();
 
     switch (partida->situacao) {
