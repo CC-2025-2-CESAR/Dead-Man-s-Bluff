@@ -65,3 +65,20 @@ void cartas_desenhar_verso(bool marcado, Rectangle destino)
 {
     desenhar_textura(versos[marcado ? 1 : 0], destino);
 }
+
+void cartas_desenhar_indice(PokerCard carta, Rectangle destino)
+{
+    /* O canto de cima das imagens de 256x360: valor e naipe, sem a moldura. */
+    const Rectangle canto = { 27.0f, 27.0f, 35.0f, 79.0f };
+    float altura = destino.height - 4.0f;
+    float largura = altura * canto.width / canto.height;
+    Rectangle dentro = { destino.x + (destino.width - largura) / 2.0f, destino.y + 2.0f, largura, altura };
+
+    if (carta.rank < 2 || carta.rank > 14 || carta.suit < POKER_CLUBS || carta.suit > POKER_SPADES ||
+        frentes[0][carta.suit][carta.rank - 2].id == 0)
+        return;
+
+    DrawRectangleRec(destino, (Color){ 253, 249, 236, 255 });
+    DrawTexturePro(frentes[0][carta.suit][carta.rank - 2], canto, dentro, (Vector2){ 0, 0 }, 0.0f, WHITE);
+    DrawRectangleLinesEx(destino, 1.0f, (Color){ 175, 143, 79, 255 });
+}

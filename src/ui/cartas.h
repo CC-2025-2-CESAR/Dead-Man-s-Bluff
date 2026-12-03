@@ -12,5 +12,7 @@ void cartas_encerrar(void);
 
 void cartas_desenhar_frente(PokerCard carta, bool marcada, Rectangle destino);
 void cartas_desenhar_verso(bool marcado, Rectangle destino);
+/* Carta pequena só com o canto de valor e naipe, para listas apertadas. */
+void cartas_desenhar_indice(PokerCard carta, Rectangle destino);
 
 #endif
