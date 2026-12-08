@@ -654,12 +654,91 @@ static void test_short_stack_and_legality(void)
     }
 }
 
+
+/* Verifica a protecao absoluta em cada street, inclusive empate no river. */
+static void test_nuts_guards(void)
+{
+    SECTION("Protecao de nuts e empate garantido");
+    const PokerCard hole_nuts[2] = {card(14, POKER_HEARTS), card(13, POKER_HEARTS)};
+    const PokerCard board_nuts[5] = {card(12, POKER_HEARTS), card(11, POKER_HEARTS),
+                                      card(10, POKER_HEARTS), card(2, POKER_CLUBS),
+                                      card(3, POKER_DIAMONDS)};
+    const PokerCard board_tie[5] = {card(10, POKER_HEARTS), card(11, POKER_HEARTS),
+                                     card(12, POKER_HEARTS), card(13, POKER_HEARTS),
+                                     card(14, POKER_HEARTS)};
+    const PokerCard hole_tie[2] = {card(2, POKER_CLUBS), card(3, POKER_DIAMONDS)};
+    const PokerStreet streets[4] = {POKER_FLOP, POKER_TURN, POKER_RIVER, POKER_RIVER};
+    const size_t counts[4] = {3, 4, 5, 5};
+    for (int sc = 0; sc < 4; ++sc) {
+        const PokerCard *hole = sc == 3 ? hole_tie : hole_nuts;
+        const PokerCard *board = sc == 3 ? board_tie : board_nuts;
+        for (int style = POKER_AI_CAUTIOUS; style <= POKER_AI_AGGRESSIVE; ++style) {
+            PokerAIRng rng;
+            poker_ai_rng_seed(&rng, (uint64_t)(900 + sc * 10 + style));
+            for (int n = 0; n < 25; ++n) {
+                PokerTable t = make_facing_bet_table(100, 1000, 10000,
+                                                      1, streets[sc], 2);
+                PokerAIDecisionInfo info;
+                PokerAction action;
+                PokerStatus status = poker_ai_choose_action(&t, 1, hole, board,
+                    counts[sc], (PokerAIStyle)style, &rng, &info, &action);
+                CHECK(status == POKER_OK, "nuts status=%d sc=%d style=%d",
+                      (int)status, sc, style);
+                if (status != POKER_OK)
+                    continue;
+                CHECK(action.type != POKER_FOLD, "nuts fold sc=%d style=%d n=%d",
+                      sc, style, n);
+                CHECK(poker_act(&t, 1, action) == POKER_OK,
+                      "nuts acao ilegal sc=%d style=%d n=%d", sc, style, n);
+            }
+        }
+    }
+}
+
+/* Percentuais sao tetos de probabilidade, nao garantias de frequencia
+ * exata em uma amostra. AA exige zero folds; KK/QQ toleram ruido. */
+static void test_preflop_premium_guards(void)
+{
+    SECTION("Tetos de fold no preflop premium");
+    const int ranks[3] = {14, 13, 12};
+    const int limits[3] = {0, 2, 3};
+    for (int style = POKER_AI_CAUTIOUS; style <= POKER_AI_AGGRESSIVE; ++style) {
+        for (int h = 0; h < 3; ++h) {
+            PokerAIRng rng;
+            poker_ai_rng_seed(&rng, (uint64_t)(12345 + style * 20 + h));
+            PokerCard hole[2] = {card(ranks[h], POKER_HEARTS),
+                                 card(ranks[h], POKER_SPADES)};
+            int folds = 0;
+            const int trials = 500;
+            for (int n = 0; n < trials; ++n) {
+                PokerTable t = make_facing_bet_table(100, 500, 10000,
+                                                      1, POKER_PREFLOP, 2);
+                PokerAIDecisionInfo info;
+                PokerAction action;
+                PokerStatus status = poker_ai_choose_action(&t, 1, hole, NULL, 0,
+                    (PokerAIStyle)style, &rng, &info, &action);
+                CHECK(status == POKER_OK, "premium status=%d rank=%d",
+                      (int)status, ranks[h]);
+                if (status != POKER_OK)
+                    continue;
+                folds += action.type == POKER_FOLD;
+                CHECK(poker_act(&t, 1, action) == POKER_OK,
+                      "premium acao ilegal rank=%d style=%d", ranks[h], style);
+            }
+            CHECK(h == 0 ? folds == 0 : folds <= (limits[h] * trials / 100 + 12),
+                  "premium folds=%d rank=%d style=%d", folds, ranks[h], style);
+        }
+    }
+}
+
 /* =======================================================================
  * main
  * ======================================================================= */
 
 int main(void)
 {
+    test_nuts_guards();
+    test_preflop_premium_guards();
     test_pressure_classification();
     test_invalid_and_duplicate_cards();
     test_community_only_draw();
