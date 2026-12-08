@@ -445,6 +445,78 @@ PokerStatus poker_ai_estimate_equity(
     return POKER_OK;
 }
 
+
+/* Ordenacao exata da mao atual entre os niveis de forca que um oponente
+ * pode formar com duas cartas desconhecidas. 0=nuts, 1=second,
+ * 2=third, 3=fora dos tres primeiros niveis. */
+static PokerStatus current_street_nuts_rank(const PokerCard hole[2],
+                                            const PokerCard *board,
+                                            size_t board_count, int *rank_out)
+{
+    if (!rank_out || !board || board_count < 3 || board_count > 5)
+        return POKER_ERR_ARGUMENT;
+    PokerCard known[7] = {hole[0], hole[1]};
+    for (size_t i = 0; i < board_count; ++i)
+        known[i + 2] = board[i];
+    PokerStatus status = validate_cards(known, board_count + 2);
+    if (status != POKER_OK)
+        return status;
+
+    PokerHandValue ours;
+    status = poker_evaluate_holdem(hole, board, board_count, &ours);
+    if (status != POKER_OK)
+        return status;
+    PokerCard unseen[52];
+    int count = build_unseen_deck(known, board_count + 2, unseen);
+    PokerHandValue distinct_better[3];
+    int better_count = 0;
+    for (int i = 0; i < count; ++i) {
+        for (int j = i + 1; j < count; ++j) {
+            PokerCard opponent[2] = {unseen[i], unseen[j]};
+            PokerHandValue theirs;
+            status = poker_evaluate_holdem(opponent, board, board_count, &theirs);
+            if (status != POKER_OK)
+                return status;
+            if (poker_compare(&theirs, &ours) <= 0)
+                continue;
+            bool distinct = true;
+            for (int k = 0; k < better_count; ++k) {
+                if (poker_compare(&theirs, &distinct_better[k]) == 0) {
+                    distinct = false;
+                    break;
+                }
+            }
+            if (distinct) {
+                distinct_better[better_count++] = theirs;
+                if (better_count == 3) {
+                    *rank_out = 3;
+                    return POKER_OK;
+                }
+            }
+        }
+    }
+    *rank_out = better_count;
+    return POKER_OK;
+}
+
+/* Teto para a probabilidade NORMALIZADA de fold. Redistribui somente
+ * o excesso para a acao passiva legal, sem alterar os pesos da tabela. */
+static void cap_fold_probability(double effective[POKER_AI_ACTION_SLOT_COUNT],
+                                 double max_fold)
+{
+    double sum = 0.0;
+    for (int i = 0; i < POKER_AI_ACTION_SLOT_COUNT; ++i)
+        sum += effective[i];
+    if (sum <= 0.0)
+        return;
+    double limit = sum * max_fold;
+    if (effective[POKER_AI_ACTION_FOLD] > limit) {
+        double moved = effective[POKER_AI_ACTION_FOLD] - limit;
+        effective[POKER_AI_ACTION_FOLD] = limit;
+        effective[POKER_AI_ACTION_PASSIVE] += moved;
+    }
+}
+
 static PokerAIHandStrength classify_by_equity(double equity)
 {
     if (equity <= poker_ai_equity_thresholds.weak_max)
@@ -798,6 +870,37 @@ PokerStatus poker_ai_choose_action_mode(
                 effective[POKER_AI_ACTION_RAISE] += shift;
             else
                 effective[POKER_AI_ACTION_FOLD] += shift;
+        }
+    }
+
+
+    /* Protecoes deliberadas aplicadas depois dos modificadores de
+     * personalidade e embriaguez, antes do sorteio da acao. */
+    if (legal.call && legal_slot[POKER_AI_ACTION_PASSIVE]) {
+        if (street == POKER_PREFLOP) {
+            double max_fold = 1.0;
+            bool pair = hole[0].rank == hole[1].rank;
+            if (pair && hole[0].rank == 14)
+                max_fold = 0.0; /* AA */
+            else if (pair && hole[0].rank == 13)
+                max_fold = 0.02; /* KK */
+            else if (pair && hole[0].rank == 12)
+                max_fold = 0.03; /* QQ */
+            else if (strength == POKER_AI_HAND_PREMIUM)
+                max_fold = 0.03;
+            if (max_fold < 1.0)
+                cap_fold_probability(effective, max_fold);
+        } else {
+            int nuts_rank = 3;
+            status = current_street_nuts_rank(hole, board, board_count, &nuts_rank);
+            if (status != POKER_OK)
+                return status;
+            if (nuts_rank == 0)
+                cap_fold_probability(effective, 0.0);
+            else if (nuts_rank == 1)
+                cap_fold_probability(effective, 0.08);
+            else if (nuts_rank == 2)
+                cap_fold_probability(effective, 0.15);
         }
     }
 
