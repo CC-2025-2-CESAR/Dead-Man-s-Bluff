@@ -413,31 +413,54 @@ void painel_papel(Rectangle area, const char *texto, int tamanho)
                           tamanho, PAINEL_TINTA);
 }
 
+/** Ângulo da câmara i do tambor: com giro 0, a câmara 0 fica em cima e as outras seguem no sentido horário. */
+static float angulo_da_camara(int i, float giro)
+{
+    return giro + (float)i * PI_F / 3.0f - PI_F / 2.0f;
+}
+
+/** O fundo de latão de uma bala, com a espoleta no meio. */
+static void desenhar_bala(Vector2 posicao, float raio_camara, float opacidade)
+{
+    DrawCircleV(posicao, raio_camara * 0.78f, Fade((Color){ 206, 160, 72, 255 }, opacidade));
+    DrawCircleV(posicao, raio_camara * 0.32f, Fade((Color){ 150, 108, 40, 255 }, opacidade));
+}
+
 void painel_tambor(Vector2 centro, float raio, int balas, float giro)
 {
     Color metal = { 58, 56, 60, 255 };
     Color metal_claro = { 104, 100, 106, 255 };
-    Color latao = { 206, 160, 72, 255 };
 
     DrawCircleV(centro, raio, metal);
     DrawCircleLines((int)centro.x, (int)centro.y, raio, metal_claro);
 
     for (int i = 0; i < 6; i++) {
-        float angulo = giro + (float)i * PI_F / 3.0f - PI_F / 2.0f;
+        float angulo = angulo_da_camara(i, giro);
         Vector2 camara = { centro.x + cosf(angulo) * raio * 0.58f, centro.y + sinf(angulo) * raio * 0.58f };
         float raio_camara = raio * 0.24f;
 
         DrawCircleV(camara, raio_camara, (Color){ 16, 14, 16, 255 });
 
-        if (i < balas) {
-            DrawCircleV(camara, raio_camara * 0.78f, latao);
-            DrawCircleV(camara, raio_camara * 0.32f, (Color){ 150, 108, 40, 255 });
-        }
+        if (i < balas)
+            desenhar_bala(camara, raio_camara, 1.0f);
 
         DrawCircleLines((int)camara.x, (int)camara.y, raio_camara, metal_claro);
     }
 
     DrawCircleV(centro, raio * 0.14f, metal_claro);
+}
+
+void painel_bala_entrando(Vector2 centro, float raio, int camara, float progresso)
+{
+    float angulo = angulo_da_camara(camara, 0.0f);
+    /* Vem de fora do tambor, na direção da câmara, e freia ao entrar nela. */
+    float distancia = raio * (0.58f + 0.9f * (1.0f - painel_suave(progresso)));
+    Vector2 posicao = { centro.x + cosf(angulo) * distancia, centro.y + sinf(angulo) * distancia };
+
+    if (progresso <= 0.0f)
+        return;
+
+    desenhar_bala(posicao, raio * 0.24f, progresso < 0.4f ? progresso / 0.4f : 1.0f);
 }
 
 void painel_clarao(Vector2 centro, float raio, float intensidade)

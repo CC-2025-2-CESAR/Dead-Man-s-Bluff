@@ -95,6 +95,15 @@ void painel_papel(Rectangle area, const char *texto, int tamanho);
 void painel_tambor(Vector2 centro, float raio, int balas, float giro);
 
 /**
+ * Uma bala entrando numa câmara do tambor parado (giro 0): vem de fora, na
+ * direção da câmara, e aparece aos poucos. Desenhe por cima de painel_tambor.
+ *
+ * @param camara índice da câmara, de 0 (a de cima) a 5, no sentido horário.
+ * @param progresso de 0 (ainda fora, invisível) a 1 (dentro da câmara).
+ */
+void painel_bala_entrando(Vector2 centro, float raio, int camara, float progresso);
+
+/**
  * Clarão de tiro na boca do cano: estrela de pontas com brilho em volta.
  *
  * @param intensidade de 0 (apagado) a 1 (no auge).
