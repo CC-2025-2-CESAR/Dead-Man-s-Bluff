@@ -183,16 +183,18 @@ bool interface_aplicar_resolucao(Resolucao resolucao);
  * e ENTER). Antes de cada trapaça aparece a chance de ser descoberto, com
  * CONTINUAR (ENTER) e RECUAR (ESC); ESC volta um passo ou fecha. Depois de uma
  * trapaça ou da roleta, um aviso fica por cima da mesa até ENTER, ESC ou um
- * clique. Tudo isso também se faz com cliques.
+ * clique. M, como o botão MÃOS no alto da mesa, abre a cartilha das mãos do
+ * pôquer: 1 a 9 ou as setas escolhem a mão, e ESC, M ou um clique fora dela a
+ * fecham. Tudo isso também se faz com cliques.
  *
  * @return os comandos do quadro.
  */
 EntradaMesa interface_mesa_ler_entrada(void);
 
 /**
- * Indica se há algo por cima da mesa esperando o jogador: a carta marcada
- * ampliada ou o aviso de uma trapaça ou da roleta. Enquanto isso, a partida
- * não anda.
+ * Indica se há algo por cima da mesa esperando o jogador: a cartilha das
+ * mãos, a carta marcada ampliada ou o aviso de uma trapaça ou da roleta.
+ * Enquanto isso, a partida não anda.
  */
 bool interface_mesa_modal_aberto(void);
 
