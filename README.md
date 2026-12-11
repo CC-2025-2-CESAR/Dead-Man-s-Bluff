@@ -58,6 +58,7 @@ Todas as ações também podem ser feitas com o **mouse**.
 | F / C / R / A | Desistir / passar ou pagar / apostar ou aumentar / all-in |
 | ↑ / ↓ | Ajustar a aposta de uma em uma ficha; Shift usa passos de um big blind |
 | T | Abrir as trapaças |
+| M | Abrir a cartilha das mãos do pôquer (também pelo botão MÃOS) |
 | Enter ou Espaço | Avançar após a mão e confirmar a roleta |
 | Esc | Voltar |
 
