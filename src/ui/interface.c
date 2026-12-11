@@ -162,6 +162,17 @@ static int botao_sob_o_mouse(void)
     return BOTAO_NENHUM;
 }
 
+/** Indica se um botão foi registrado no último quadro e continua clicável. */
+static bool botao_registrado(int id)
+{
+    for (int i = 0; i < total_de_botoes; i++) {
+        if (botoes[i].id == id)
+            return true;
+    }
+
+    return false;
+}
+
 /** Devolve o id do botão em que o jogador clicou neste quadro, ou BOTAO_NENHUM. */
 static int botao_clicado(void)
 {
@@ -641,6 +652,32 @@ double interface_tempo_do_quadro(void)
 #define BOTAO_CONTINUAR_TRAPACA 500
 #define BOTAO_RECUAR 501
 #define BOTAO_FECHAR_AVISO 510
+#define BOTAO_CARTILHA 309
+#define BOTAO_MAO_DA_CARTILHA 520     /* + linha, de 0 a MAOS_NA_CARTILHA - 1 */
+#define BOTAO_FECHAR_CARTILHA 530
+
+/* A cartilha mostra as nove categorias de poker.h, da mais forte (linha 0,
+ * POKER_STRAIGHT_FLUSH) para a mais fraca (linha 8, POKER_HIGH_CARD). */
+#define MAOS_NA_CARTILHA 9
+
+static bool cartilha_aberta;
+static bool cartilha_disponivel;
+static int mao_destacada;
+static double inicio_da_cartilha;
+static int mao_no_detalhe = -1;
+static double inicio_da_mao_no_detalhe;
+static float brilho_das_maos[MAOS_NA_CARTILHA];
+
+/* A categoria da mão que o jogador tem agora, vista no último desenho da mesa. */
+static bool jogador_tem_mao;
+static PokerCategory categoria_do_jogador_vista;
+/* Aberta enquanto uma carta ainda é dada ou virada, a cartilha vai para a linha da mão
+ * do jogador quando a carta acaba de virar, se ele ainda não escolheu outra. */
+static bool cartilha_segue_a_mao;
+
+/* Os dois painéis da cartilha; um clique fora deles a fecha. */
+static const Rectangle CARTILHA_LISTA = { 32.0f, 40.0f, 560.0f, 640.0f };
+static const Rectangle CARTILHA_DETALHE = { 612.0f, 40.0f, 636.0f, 640.0f };
 
 /** As cinco trapaças do menu, na ordem em que aparecem. O suborno se abre em três serviços. */
 typedef enum {
@@ -1089,9 +1126,64 @@ static void ler_entrada_das_trapacas(EntradaMesa *entrada)
     }
 }
 
+/**
+ * Abre a cartilha das mãos já na mão que o jogador tem agora. Se ela ainda não
+ * está à vista, porque uma carta está sendo dada ou virada, a cartilha abre na
+ * mais forte e vai para a mão dele quando a carta acaba de virar.
+ */
+static void abrir_cartilha(void)
+{
+    cartilha_aberta = true;
+    inicio_da_cartilha = GetTime();
+    mao_destacada = jogador_tem_mao ? (int)POKER_STRAIGHT_FLUSH - (int)categoria_do_jogador_vista : 0;
+    cartilha_segue_a_mao = !jogador_tem_mao;
+}
+
+/**
+ * Entrada com a cartilha aberta: 1 a 9, as setas ou o mouse escolhem a mão, e
+ * ESC, M, o botão de voltar ou um clique fora dos painéis a fecham.
+ */
+static void ler_entrada_da_cartilha(void)
+{
+    int botao = botao_clicado();
+    int sob = mouse_se_moveu() ? botao_sob_o_mouse() : BOTAO_NENHUM;
+    int antes = mao_destacada;
+    bool clique_fora = IsMouseButtonPressed(MOUSE_BUTTON_LEFT) &&
+                       !mouse_sobre(CARTILHA_LISTA) && !mouse_sobre(CARTILHA_DETALHE);
+
+    if (IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_M) || botao == BOTAO_FECHAR_CARTILHA || clique_fora) {
+        cartilha_aberta = false;
+        return;
+    }
+
+    for (int i = 0; i < MAOS_NA_CARTILHA; i++) {
+        if (IsKeyPressed(KEY_ONE + i))
+            mao_destacada = i;
+    }
+
+    if (IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_W))
+        mao_destacada = (mao_destacada + MAOS_NA_CARTILHA - 1) % MAOS_NA_CARTILHA;
+    else if (IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_S))
+        mao_destacada = (mao_destacada + 1) % MAOS_NA_CARTILHA;
+
+    if (sob >= BOTAO_MAO_DA_CARTILHA && sob < BOTAO_MAO_DA_CARTILHA + MAOS_NA_CARTILHA)
+        mao_destacada = sob - BOTAO_MAO_DA_CARTILHA;
+
+    if (botao >= BOTAO_MAO_DA_CARTILHA && botao < BOTAO_MAO_DA_CARTILHA + MAOS_NA_CARTILHA)
+        mao_destacada = botao - BOTAO_MAO_DA_CARTILHA;
+
+    if (mao_destacada != antes)
+        cartilha_segue_a_mao = false;
+}
+
 EntradaMesa interface_mesa_ler_entrada(void)
 {
     EntradaMesa entrada = { COMANDO_NENHUM, 0, false, false, { PEDIDO_NENHUM, 0, { 0, POKER_CLUBS } }, false };
+
+    if (cartilha_aberta) {
+        ler_entrada_da_cartilha();
+        return entrada;
+    }
 
     if (carta_marcada_ampliada >= 0) {
         if (IsKeyPressed(KEY_ESCAPE) || IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
@@ -1111,6 +1203,13 @@ EntradaMesa interface_mesa_ler_entrada(void)
         if (pode_fechar && (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE) ||
                             IsKeyPressed(KEY_ESCAPE) || botao_clicado() == BOTAO_FECHAR_AVISO))
             aviso_aberto = AVISO_NENHUM;
+        return entrada;
+    }
+
+    /* M ou o botão MÃOS abrem a cartilha sempre que o botão está clicável na mesa, até
+     * no meio de uma animação: ela só segura a partida, sem mudar nada nela. */
+    if (cartilha_disponivel && (IsKeyPressed(KEY_M) || botao_clicado() == BOTAO_CARTILHA)) {
+        abrir_cartilha();
         return entrada;
     }
 
@@ -1210,7 +1309,7 @@ EntradaMesa interface_mesa_ler_entrada(void)
 
 bool interface_mesa_modal_aberto(void)
 {
-    return carta_marcada_ampliada >= 0 || aviso_aberto != AVISO_NENHUM;
+    return cartilha_aberta || carta_marcada_ampliada >= 0 || aviso_aberto != AVISO_NENHUM;
 }
 
 /**
@@ -1295,6 +1394,8 @@ void interface_mesa_limpar_eventos(void)
     cartas_do_adversario_visiveis = false;
     aviso_aberto = AVISO_NENHUM;
     inicio_do_recado = -100.0;
+    cartilha_aberta = false;
+    cartilha_disponivel = false;
     fechar_trapacas();
     animacoes_cancelar();
 }
@@ -2937,6 +3038,281 @@ static void desenhar_carta_ampliada(void)
     desenhar_texto_centralizado("Clique ou pressione ESC para fechar", 535, 20, COR_TEXTO);
 }
 
+/* ------------------------------------------------------------------------
+ * Cartilha das mãos: as nove categorias do motor, da mais forte para a mais
+ * fraca, cada uma com um exemplo de cinco cartas, o desempate e a chance de
+ * sair com sete cartas. Abre pelo botão MÃOS ou pela tecla M, por cima da
+ * mesa, e segura a partida enquanto está aberta.
+ * ------------------------------------------------------------------------ */
+
+/**
+ * Uma mão da cartilha. As primeiras cartas_da_mao do exemplo formam a mão; as
+ * outras só desempatam e aparecem apagadas. A chance é a de a melhor mão de 5
+ * entre 7 cartas ao acaso (as 2 do jogador e as 5 da mesa) ser desta
+ * categoria, contada com poker_evaluate nas 133.784.560 combinações de 7.
+ */
+typedef struct {
+    const char *nome;
+    const char *resumo;
+    const char *descricao;
+    const char *desempate;
+    const char *chance;
+    PokerCard exemplo[5];
+    int cartas_da_mao;
+} MaoDaCartilha;
+
+static const MaoDaCartilha MAOS_DA_CARTILHA[MAOS_NA_CARTILHA] = {
+    { "Straight flush", "Sequência do mesmo naipe",
+      "Cinco cartas de valores seguidos, todas do mesmo naipe. A maior de todas, do 10 ao Ás, "
+      "é o royal flush.",
+      "Ganha a que termina na carta mais alta.",
+      "0,03%",
+      { { 5, POKER_HEARTS }, { 6, POKER_HEARTS }, { 7, POKER_HEARTS }, { 8, POKER_HEARTS }, { 9, POKER_HEARTS } },
+      5 },
+    { "Quadra", "Quatro cartas do mesmo valor",
+      "Quatro cartas do mesmo valor, uma de cada naipe, e uma quinta carta qualquer.",
+      "Ganha a quadra mais alta. Se a quadra for a mesma (ela está na mesa), decide a quinta carta.",
+      "0,17%",
+      { { 9, POKER_CLUBS }, { 9, POKER_DIAMONDS }, { 9, POKER_HEARTS }, { 9, POKER_SPADES }, { 13, POKER_SPADES } },
+      4 },
+    { "Full house", "Uma trinca e um par",
+      "Três cartas de um valor e duas de outro: uma trinca e um par na mesma mão.",
+      "Ganha a trinca mais alta. Se ela for a mesma, ganha o par mais alto.",
+      "2,6%",
+      { { 12, POKER_SPADES }, { 12, POKER_HEARTS }, { 12, POKER_DIAMONDS }, { 7, POKER_CLUBS }, { 7, POKER_HEARTS } },
+      5 },
+    { "Flush", "Cinco cartas do mesmo naipe",
+      "Cinco cartas do mesmo naipe, fora de sequência. Se elas estiverem em sequência, a mão vira "
+      "straight flush.",
+      "Compara a carta mais alta de cada um; se der igual, a segunda, e assim até a quinta.",
+      "3,0%",
+      { { 13, POKER_DIAMONDS }, { 11, POKER_DIAMONDS }, { 8, POKER_DIAMONDS }, { 5, POKER_DIAMONDS },
+        { 2, POKER_DIAMONDS } },
+      5 },
+    { "Sequência", "Cinco valores seguidos",
+      "Cinco cartas de valores seguidos, de naipes misturados. O Ás pode ser a mais alta (10 J Q K A) "
+      "ou a mais baixa (A 2 3 4 5).",
+      "Ganha a que termina na carta mais alta. A do Ás baixo (A 2 3 4 5) é a menor de todas.",
+      "4,6%",
+      { { 6, POKER_CLUBS }, { 7, POKER_DIAMONDS }, { 8, POKER_SPADES }, { 9, POKER_HEARTS }, { 10, POKER_CLUBS } },
+      5 },
+    { "Trinca", "Três cartas do mesmo valor",
+      "Três cartas do mesmo valor e duas outras que não formam par.",
+      "Ganha a trinca mais alta; depois decidem as outras duas cartas, da maior para a menor.",
+      "4,8%",
+      { { 8, POKER_SPADES }, { 8, POKER_HEARTS }, { 8, POKER_CLUBS }, { 14, POKER_DIAMONDS }, { 4, POKER_SPADES } },
+      3 },
+    { "Dois pares", "Dois pares diferentes",
+      "Duas cartas de um valor, duas de outro e uma quinta carta de um terceiro valor.",
+      "Ganha o par mais alto; depois, o segundo par; por fim, a quinta carta.",
+      "23,5%",
+      { { 11, POKER_HEARTS }, { 11, POKER_CLUBS }, { 4, POKER_SPADES }, { 4, POKER_DIAMONDS }, { 14, POKER_CLUBS } },
+      4 },
+    { "Um par", "Duas cartas do mesmo valor",
+      "Duas cartas do mesmo valor e três outras sem combinação.",
+      "Ganha o par mais alto; depois decidem as outras três cartas, da maior para a menor.",
+      "43,8%",
+      { { 10, POKER_SPADES }, { 10, POKER_HEARTS }, { 13, POKER_CLUBS }, { 7, POKER_DIAMONDS }, { 3, POKER_SPADES } },
+      2 },
+    { "Carta alta", "Nenhuma combinação",
+      "Nenhuma das combinações acima. A mão vale pela carta mais alta.",
+      "Compara a carta mais alta de cada um; se der igual, a segunda, e assim até a quinta.",
+      "17,4%",
+      { { 14, POKER_SPADES }, { 11, POKER_DIAMONDS }, { 8, POKER_CLUBS }, { 6, POKER_HEARTS }, { 2, POKER_SPADES } },
+      1 }
+};
+
+/**
+ * A categoria da melhor mão do jogador com as cartas que ele já vê: antes do
+ * flop só as duas dele (par ou carta alta), depois com as da mesa. Não conta
+ * enquanto as cartas ainda estão sendo dadas ou viradas.
+ *
+ * @return false se ele não tem mão para mostrar agora.
+ */
+static bool categoria_da_mao_do_jogador(const Partida *partida, PokerCategory *categoria)
+{
+    const Mao *mao = &partida->mao;
+    const PokerCard *suas = mao->cartas[TORNEIO_ASSENTO_JOGADOR];
+    PokerHandValue valor;
+
+    if (mao->situacao == MAO_VAZIA || animacoes_ativas() ||
+        animacoes_board_frentes() < (int)mao->cartas_no_board)
+        return false;
+
+    if (mao->cartas_no_board < 3) {
+        *categoria = suas[0].rank == suas[1].rank ? POKER_ONE_PAIR : POKER_HIGH_CARD;
+        return true;
+    }
+
+    if (poker_evaluate_holdem(suas, mao->board, mao->cartas_no_board, &valor) != POKER_OK)
+        return false;
+
+    *categoria = valor.category;
+    return true;
+}
+
+/** Indica se a linha da cartilha é a da mão que o jogador tem agora. */
+static bool linha_da_mao_do_jogador(int linha)
+{
+    return jogador_tem_mao && linha == (int)POKER_STRAIGHT_FLUSH - (int)categoria_do_jogador_vista;
+}
+
+/** Etiqueta dourada "SUA MÃO", com o canto de cima à esquerda em (x, y). */
+static void desenhar_etiqueta_da_sua_mao(float x, float y, float opacidade)
+{
+    const char *texto = "SUA MÃO";
+    Rectangle etiqueta = { x, y, (float)MeasureText(texto, 12) + 14.0f, 20.0f };
+
+    DrawRectangleRec(etiqueta, Fade(PAINEL_OURO_VIVO, opacidade));
+    DrawText(texto, (int)(x + 7.0f), (int)(y + 4.0f), 12, Fade(PAINEL_FUNDO, opacidade));
+}
+
+/** Texto alinhado à direita, terminando em x = direita. */
+static void texto_a_direita(const char *texto, float direita, float y, int tamanho, Color cor)
+{
+    DrawText(texto, (int)(direita - (float)MeasureText(texto, tamanho)), (int)y, tamanho, cor);
+}
+
+/** Lista das nove mãos, à esquerda, com o exemplo de cada uma em cartas pequenas. */
+static void desenhar_lista_de_maos(float abertura)
+{
+    float deslize = (1.0f - painel_suave(abertura)) * -50.0f;
+    Rectangle painel = { CARTILHA_LISTA.x + deslize, CARTILHA_LISTA.y, CARTILHA_LISTA.width, CARTILHA_LISTA.height };
+    float passo = passo_do_quadro(12.0f);
+
+    painel_desenhar(painel, abertura);
+    DrawText("MÃOS DO PÔQUER", (int)(painel.x + 22.0f), (int)(painel.y + 18.0f), 30, Fade(PAINEL_OURO_VIVO, abertura));
+    DrawText("Da mais forte para a mais fraca", (int)(painel.x + 22.0f), (int)(painel.y + 54.0f), 15,
+             Fade(PAINEL_TEXTO_SUAVE, abertura));
+    DrawLineEx((Vector2){ painel.x + 22.0f, painel.y + 80.0f },
+               (Vector2){ painel.x + painel.width - 22.0f, painel.y + 80.0f }, 1.0f, Fade(PAINEL_OURO, 0.6f * abertura));
+
+    for (int i = 0; i < MAOS_NA_CARTILHA; i++) {
+        const MaoDaCartilha *mao = &MAOS_DA_CARTILHA[i];
+        Rectangle linha = { painel.x + 16.0f, painel.y + 92.0f + (float)i * 56.0f, painel.width - 32.0f, 52.0f };
+        bool destacada = i == mao_destacada;
+        float cartas_x;
+        char numero[4];
+
+        brilho_das_maos[i] += ((destacada ? 1.0f : 0.0f) - brilho_das_maos[i]) * passo;
+        linha.x += 6.0f * brilho_das_maos[i];
+        cartas_x = linha.x + linha.width - 10.0f - (5.0f * 26.0f + 4.0f * 3.0f);
+
+        DrawRectangleRec(linha, Fade(PAINEL_FUNDO_CLARO, 0.45f * abertura));
+        DrawRectangleRec(linha, Fade(PAINEL_VERMELHO, brilho_das_maos[i] * abertura));
+        DrawRectangleLinesEx(linha, 1.0f, Fade(destacada ? PAINEL_OURO_VIVO : PAINEL_OURO,
+                                               (0.35f + 0.55f * brilho_das_maos[i]) * abertura));
+
+        snprintf(numero, sizeof numero, "%d", i + 1);
+        DrawText(numero, (int)(linha.x + 14.0f), (int)(linha.y + 16.0f), 20, Fade(PAINEL_OURO, abertura));
+        DrawText(mao->nome, (int)(linha.x + 44.0f), (int)(linha.y + 8.0f), 20, Fade(PAINEL_TEXTO, abertura));
+        DrawText(mao->resumo, (int)(linha.x + 44.0f), (int)(linha.y + 32.0f), 14, Fade(PAINEL_TEXTO_SUAVE, abertura));
+
+        if (linha_da_mao_do_jogador(i))
+            desenhar_etiqueta_da_sua_mao(linha.x + 56.0f + (float)MeasureText(mao->nome, 20), linha.y + 8.0f, abertura);
+
+        for (int c = 0; c < 5; c++) {
+            Rectangle carta = { cartas_x + (float)c * 29.0f, linha.y + 4.0f, 26.0f, 44.0f };
+
+            cartas_desenhar_indice(mao->exemplo[c], carta);
+            DrawRectangleRec(carta, Fade(BLACK, c >= mao->cartas_da_mao ? 0.5f : 0.0f));
+            DrawRectangleRec(carta, Fade(PAINEL_FUNDO, 1.0f - abertura));
+        }
+
+        registrar_botao(linha, BOTAO_MAO_DA_CARTILHA + i);
+    }
+
+    DrawText("1 a 9 ou setas escolhem    M ou ESC fecha", (int)(painel.x + 22.0f),
+             (int)(painel.y + painel.height - 32.0f), 15, Fade(PAINEL_TEXTO_SUAVE, abertura));
+}
+
+/** Painel da direita: o exemplo grande da mão destacada, o que ela é, o desempate e a chance. */
+static void desenhar_detalhe_da_mao(float abertura)
+{
+    float deslize = (1.0f - painel_suave(abertura)) * 50.0f;
+    Rectangle painel = { CARTILHA_DETALHE.x + deslize, CARTILHA_DETALHE.y, CARTILHA_DETALHE.width,
+                         CARTILHA_DETALHE.height };
+    const MaoDaCartilha *mao = &MAOS_DA_CARTILHA[mao_destacada];
+    float x = painel.x + 28.0f;
+    float largura = painel.width - 56.0f;
+    float cartas_x = x + (largura - (5.0f * 96.0f + 4.0f * 16.0f)) / 2.0f;
+    float conteudo;
+    float y;
+    char posicao[32];
+
+    if (mao_destacada != mao_no_detalhe) {
+        mao_no_detalhe = mao_destacada;
+        inicio_da_mao_no_detalhe = GetTime();
+    }
+
+    conteudo = painel_suave(painel_progresso(inicio_da_mao_no_detalhe, 0.2)) * abertura;
+
+    if (mao_destacada == 0)
+        snprintf(posicao, sizeof posicao, "A MAIS FORTE");
+    else if (mao_destacada == MAOS_NA_CARTILHA - 1)
+        snprintf(posicao, sizeof posicao, "A MAIS FRACA");
+    else
+        snprintf(posicao, sizeof posicao, "%dª MAIS FORTE", mao_destacada + 1);
+
+    painel_desenhar(painel, abertura);
+    DrawText(posicao, (int)x, (int)(painel.y + 24.0f), 15, Fade(PAINEL_TEXTO_SUAVE, conteudo));
+    DrawText(mao->nome, (int)x, (int)(painel.y + 44.0f), 32, Fade(PAINEL_OURO_VIVO, conteudo));
+
+    if (linha_da_mao_do_jogador(mao_destacada))
+        desenhar_etiqueta_da_sua_mao(x + (float)MeasureText(mao->nome, 32) + 14.0f, painel.y + 52.0f, conteudo);
+
+    texto_a_direita("CHANCE COM 7 CARTAS", x + largura, painel.y + 24.0f, 15, Fade(PAINEL_TEXTO_SUAVE, conteudo));
+    texto_a_direita(mao->chance, x + largura, painel.y + 46.0f, 30, Fade(PAINEL_TEXTO, conteudo));
+
+    for (int c = 0; c < 5; c++) {
+        Rectangle carta = { cartas_x + (float)c * 112.0f, painel.y + 96.0f, 96.0f, 135.0f };
+
+        cartas_desenhar_frente(mao->exemplo[c], false, carta);
+        DrawRectangleRec(carta, Fade(BLACK, c >= mao->cartas_da_mao ? 0.55f : 0.0f));
+        DrawRectangleRec(carta, Fade(PAINEL_FUNDO, 1.0f - conteudo));
+    }
+
+    if (mao->cartas_da_mao < 5) {
+        float inicio = cartas_x + (float)mao->cartas_da_mao * 112.0f;
+        float fim = cartas_x + 4.0f * 112.0f + 96.0f;
+
+        texto_no_meio(mao->cartas_da_mao == 4 ? "só desempata" : "só desempatam",
+                      (Rectangle){ inicio, 0.0f, fim - inicio, 0.0f }, painel.y + 240.0f, 14,
+                      Fade(PAINEL_TEXTO_SUAVE, conteudo));
+    }
+
+    y = painel.y + 268.0f;
+    y += (float)painel_texto_quebrado(mao->descricao, (Rectangle){ x, y, largura, 80.0f }, 18,
+                                      Fade(PAINEL_TEXTO, conteudo));
+    y += 10.0f;
+    DrawLineEx((Vector2){ x, y }, (Vector2){ x + largura, y }, 1.0f, Fade(PAINEL_OURO, 0.5f * conteudo));
+    y += 14.0f;
+    DrawText("DESEMPATE", (int)x, (int)y, 15, Fade(PAINEL_TEXTO_SUAVE, conteudo));
+    y += 22.0f;
+    painel_texto_quebrado(mao->desempate, (Rectangle){ x, y, largura, 60.0f }, 17, Fade(PAINEL_TEXTO, conteudo));
+
+    painel_texto_quebrado("Vale a melhor combinação de 5 cartas entre as suas 2 e as 5 da mesa. O naipe "
+                          "nunca desempata: mãos iguais dividem o pote.",
+                          (Rectangle){ x, painel.y + painel.height - 128.0f, largura, 44.0f }, 15,
+                          Fade(PAINEL_TEXTO_SUAVE, abertura));
+    botao_de_painel((Rectangle){ x, painel.y + painel.height - 78.0f, largura, 54.0f }, "VOLTAR À MESA", 22, false,
+                    true, BOTAO_FECHAR_CARTILHA);
+}
+
+/** A cartilha por cima da mesa escurecida, quando está aberta. */
+static void desenhar_cartilha(void)
+{
+    float abertura;
+
+    if (!cartilha_aberta)
+        return;
+
+    abertura = painel_progresso(inicio_da_cartilha, 0.3);
+    escurecer_mesa(abertura);
+    desenhar_lista_de_maos(abertura);
+    desenhar_detalhe_da_mao(abertura);
+}
+
 void interface_mesa_desenhar(const Partida *partida, PokerChips aposta_escolhida)
 {
     const Mao *mao = &partida->mao;
@@ -2956,6 +3332,14 @@ void interface_mesa_desenhar(const Partida *partida, PokerChips aposta_escolhida
                              (animacoes_ativas() || GetTime() - inicio_da_revelacao < 1.5);
 
     registrar_disponibilidade(partida);
+    jogador_tem_mao = categoria_da_mao_do_jogador(partida, &categoria_do_jogador_vista);
+
+    if (cartilha_aberta && cartilha_segue_a_mao && jogador_tem_mao) {
+        mao_destacada = (int)POKER_STRAIGHT_FLUSH - (int)categoria_do_jogador_vista;
+        cartilha_segue_a_mao = false;
+    }
+
+    cartilha_disponivel = false;
     comecar_desenho();
     cartas_do_adversario_visiveis = false;
 
@@ -2971,6 +3355,7 @@ void interface_mesa_desenhar(const Partida *partida, PokerChips aposta_escolhida
 
         botao_de_texto("CONTINUAR", 100, 540, 28, COR_OURO, BOTAO_CONTINUAR);
         botao_de_texto("MENU PRINCIPAL", 100, 590, 24, COR_TEXTO_SUAVE, BOTAO_VOLTAR_DA_MESA);
+        desenhar_cartilha();
         terminar_desenho();
         return;
     } else if ((partida->situacao == PARTIDA_JOGADOR_FALIDO ||
@@ -2988,6 +3373,7 @@ void interface_mesa_desenhar(const Partida *partida, PokerChips aposta_escolhida
 
         botao_de_texto("TENTAR NOVAMENTE", 100, 540, 28, COR_OURO, BOTAO_CONTINUAR);
         botao_de_texto("MENU PRINCIPAL", 100, 590, 24, COR_TEXTO_SUAVE, BOTAO_VOLTAR_DA_MESA);
+        desenhar_cartilha();
         terminar_desenho();
         return;
     }
@@ -3007,6 +3393,7 @@ void interface_mesa_desenhar(const Partida *partida, PokerChips aposta_escolhida
 
     if (animacoes_iniciais_ativas()) {
         animacoes_desenhar();
+        desenhar_cartilha();
         terminar_desenho();
         return;
     }
@@ -3067,9 +3454,14 @@ void interface_mesa_desenhar(const Partida *partida, PokerChips aposta_escolhida
     if (situacao_mostrada != PARTIDA_ROLETA)
         desenhar_suspeita_na_mesa(partida);
 
-    /* A volta ao menu fica sozinha no alto da tela. */
-    if (tela_de_trapacas == TRAPACAS_FECHADAS)
+    /* A cartilha das mãos e a volta ao menu ficam sozinhas no alto da tela. A cartilha
+     * não abre na revelação do showdown que decide o confronto: ela dura 1,5 s no
+     * relógio e passaria escondida atrás da cartilha. */
+    if (tela_de_trapacas == TRAPACAS_FECHADAS) {
+        botao_da_mesa((Rectangle){ 1048.0f, 20.0f, 100.0f, 34.0f }, "MÃOS", false, !revelacao_em_andamento,
+                      BOTAO_CARTILHA);
         botao_da_mesa((Rectangle){ 1160.0f, 20.0f, 100.0f, 34.0f }, "MENU", false, true, BOTAO_VOLTAR_DA_MESA);
+    }
 
     if (partida->situacao == PARTIDA_ROLETA && aviso_aberto == AVISO_NENHUM && !revelacao_em_andamento)
         desenhar_roleta(partida);
@@ -3078,5 +3470,10 @@ void interface_mesa_desenhar(const Partida *partida, PokerChips aposta_escolhida
     desenhar_recado();
     desenhar_carta_ampliada();
     desenhar_aviso(partida);
+
+    /* O M vale o mesmo que o botão MÃOS: só abre a cartilha se o botão ficou clicável,
+     * sem uma tela das trapaças, um aviso, a carta marcada ampliada ou a roleta por cima. */
+    cartilha_disponivel = botao_registrado(BOTAO_CARTILHA);
+    desenhar_cartilha();
     terminar_desenho();
 }
