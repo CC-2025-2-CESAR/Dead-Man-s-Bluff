@@ -2668,7 +2668,9 @@ static void desenhar_aviso(const Partida *partida)
     if (aviso_aberto == AVISO_NENHUM)
         return;
 
-    abertura = painel_suave(painel_progresso(inicio_do_aviso, 0.35));
+    /* A roleta abre de uma vez por cima do painel de espera, que já deixava a mesa escura e o
+     * dealer na tela: abrir aos poucos faria a mesa piscar no gatilho. */
+    abertura = aviso_aberto == AVISO_ROLETA ? 1.0f : painel_suave(painel_progresso(inicio_do_aviso, 0.35));
     escurecer_mesa(abertura);
 
     switch (aviso_aberto) {
@@ -2944,6 +2946,9 @@ void interface_mesa_desenhar(const Partida *partida, PokerChips aposta_escolhida
                                partida->situacao == PARTIDA_JOGADOR_FALIDO ||
                                partida->situacao == PARTIDA_ROLETA;
     bool showdown_antes_do_resultado = terminou && mao->resultado.showdown && resultado_cobre_mesa;
+    /* Com o aviso da roleta aberto, o rodapé da mesa fica como no painel de espera: os botões e a
+     * suspeita da situação nova contariam o resultado antes de o tambor parar. */
+    PartidaSituacao situacao_mostrada = aviso_aberto == AVISO_ROLETA ? PARTIDA_ROLETA : partida->situacao;
 
     if (showdown_antes_do_resultado && !animacoes_ativas() && inicio_da_revelacao < 0.0)
         inicio_da_revelacao = GetTime();
@@ -3018,7 +3023,7 @@ void interface_mesa_desenhar(const Partida *partida, PokerChips aposta_escolhida
     desenhar_mao_ordenada(partida);
     animacoes_desenhar();
 
-    switch (partida->situacao) {
+    switch (situacao_mostrada) {
         case PARTIDA_VEZ_DO_JOGADOR:
             if (tela_de_trapacas == TRAPACAS_FECHADAS)
                 desenhar_acoes_do_jogador(partida, aposta_escolhida);
@@ -3059,7 +3064,7 @@ void interface_mesa_desenhar(const Partida *partida, PokerChips aposta_escolhida
     if (eventos_registrados > 0 && aviso_aberto == AVISO_NENHUM)
         DrawText(registro_de_eventos[eventos_registrados - 1], 32, 608, 16, COR_TEXTO_SUAVE);
 
-    if (partida->situacao != PARTIDA_ROLETA)
+    if (situacao_mostrada != PARTIDA_ROLETA)
         desenhar_suspeita_na_mesa(partida);
 
     /* A volta ao menu fica sozinha no alto da tela. */
