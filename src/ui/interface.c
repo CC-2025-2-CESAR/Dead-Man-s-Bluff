@@ -704,7 +704,15 @@ static bool aviso_tem_categoria;
 static PokerCategory aviso_categoria;
 static PokerCard aviso_cartas[2];
 static bool aviso_morreu;
+static int aviso_balas_antes;
 static int aviso_balas;
+
+/* Tempos do aviso da roleta, em segundos desde que ele abre: o tambor gira com
+ * as balas de antes e, se o jogador sobreviveu, só depois do click a bala nova
+ * entra na câmara. */
+#define ROLETA_GIRO 1.1
+#define ROLETA_BALA_ENTRA 1.35
+#define ROLETA_BALA_DURA 0.45
 
 /* Recado curto no alto da mesa (uma trapaça que não pede tela própria). */
 static char texto_do_recado[TAMANHO_LINHA];
@@ -1093,8 +1101,12 @@ EntradaMesa interface_mesa_ler_entrada(void)
 
     if (aviso_aberto != AVISO_NENHUM) {
         /* Um instante de espera evita fechar o aviso com a mesma tecla que o abriu; na
-         * roleta, a espera cobre o giro do tambor, para o resultado sempre aparecer. */
-        bool pode_fechar = painel_progresso(inicio_do_aviso, aviso_aberto == AVISO_ROLETA ? 1.2 : 0.4) >= 1.0f;
+         * roleta, a espera cobre o giro do tambor e a bala nova entrando, para o
+         * resultado sempre aparecer. */
+        double espera = aviso_aberto != AVISO_ROLETA ? 0.4
+                        : aviso_balas > aviso_balas_antes ? ROLETA_BALA_ENTRA + ROLETA_BALA_DURA
+                        : ROLETA_GIRO + 0.1;
+        bool pode_fechar = painel_progresso(inicio_do_aviso, espera) >= 1.0f;
 
         if (pode_fechar && (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE) ||
                             IsKeyPressed(KEY_ESCAPE) || botao_clicado() == BOTAO_FECHAR_AVISO))
@@ -1552,6 +1564,7 @@ void interface_mesa_registrar_evento(const EventoJogo *evento)
 
             guardar_linha(linha);
             aviso_morreu = evento->roleta.morreu;
+            aviso_balas_antes = evento->roleta.balas_antes;
             aviso_balas = evento->roleta.balas_depois;
             abrir_aviso(AVISO_ROLETA);
             break;
@@ -2592,9 +2605,12 @@ static Vector2 desenhar_dealer_armado(float deslocamento, Color tinta)
 static void desenhar_aviso_da_roleta(float abertura)
 {
     Rectangle painel = { 70.0f, 140.0f, 560.0f, 460.0f };
-    float t = painel_progresso(inicio_do_aviso, 1.1);
+    Vector2 tambor = { painel.x + painel.width / 2.0f, painel.y + 150.0f };
+    float t = painel_progresso(inicio_do_aviso, ROLETA_GIRO);
     float giro = (1.0f - painel_suave(t)) * 14.0f;
-    float depois = painel_progresso(inicio_do_aviso + 1.1, 0.5);
+    float depois = painel_progresso(inicio_do_aviso + ROLETA_GIRO, 0.5);
+    float entrada = painel_progresso(inicio_do_aviso + ROLETA_BALA_ENTRA, ROLETA_BALA_DURA);
+    bool bala_nova = aviso_balas > aviso_balas_antes;
     bool revelado = t >= 1.0f;
     float tremor = revelado && aviso_morreu ? (1.0f - depois) * 16.0f * sinf((float)GetTime() * 80.0f) : 0.0f;
     Vector2 boca = desenhar_dealer_armado(tremor, Fade(WHITE, abertura));
@@ -2614,7 +2630,12 @@ static void desenhar_aviso_da_roleta(float abertura)
     }
 
     painel_desenhar(painel, abertura);
-    painel_tambor((Vector2){ painel.x + painel.width / 2.0f, painel.y + 150.0f }, 100.0f, aviso_balas, giro);
+
+    /* O tambor gira com as balas de antes; quem sobrevive ganha a bala nova só depois do click. */
+    painel_tambor(tambor, 100.0f, aviso_balas_antes, giro);
+
+    if (revelado && bala_nova)
+        painel_bala_entrando(tambor, 100.0f, aviso_balas_antes, entrada);
 
     if (!revelado) {
         texto_no_meio("O dealer puxa o gatilho...", painel, painel.y + 290.0f, 24, PAINEL_TEXTO_SUAVE);
@@ -2627,10 +2648,12 @@ static void desenhar_aviso_da_roleta(float abertura)
     } else {
         texto_no_meio("CLICK.", painel, painel.y + 276.0f, 64, PAINEL_OURO_VIVO);
         snprintf(texto, sizeof texto, "Você sobreviveu. Agora são %d balas.", aviso_balas);
-        texto_no_meio(texto, painel, painel.y + 348.0f, 20, PAINEL_TEXTO);
+        texto_no_meio(texto, painel, painel.y + 348.0f, 20, Fade(PAINEL_TEXTO, bala_nova ? entrada : 1.0f));
     }
 
-    botao_do_aviso(painel, "CONTINUAR", aviso_morreu);
+    /* Quem sobreviveu só segue depois de ver a bala nova no tambor. */
+    if (!bala_nova || entrada >= 1.0f)
+        botao_do_aviso(painel, "CONTINUAR", aviso_morreu);
 
     /* O tiro clareia a tela inteira por um instante. */
     if (aviso_morreu)
@@ -2645,7 +2668,9 @@ static void desenhar_aviso(const Partida *partida)
     if (aviso_aberto == AVISO_NENHUM)
         return;
 
-    abertura = painel_suave(painel_progresso(inicio_do_aviso, 0.35));
+    /* A roleta abre de uma vez por cima do painel de espera, que já deixava a mesa escura e o
+     * dealer na tela: abrir aos poucos faria a mesa piscar no gatilho. */
+    abertura = aviso_aberto == AVISO_ROLETA ? 1.0f : painel_suave(painel_progresso(inicio_do_aviso, 0.35));
     escurecer_mesa(abertura);
 
     switch (aviso_aberto) {
@@ -2921,6 +2946,9 @@ void interface_mesa_desenhar(const Partida *partida, PokerChips aposta_escolhida
                                partida->situacao == PARTIDA_JOGADOR_FALIDO ||
                                partida->situacao == PARTIDA_ROLETA;
     bool showdown_antes_do_resultado = terminou && mao->resultado.showdown && resultado_cobre_mesa;
+    /* Com o aviso da roleta aberto, o rodapé da mesa fica como no painel de espera: os botões e a
+     * suspeita da situação nova contariam o resultado antes de o tambor parar. */
+    PartidaSituacao situacao_mostrada = aviso_aberto == AVISO_ROLETA ? PARTIDA_ROLETA : partida->situacao;
 
     if (showdown_antes_do_resultado && !animacoes_ativas() && inicio_da_revelacao < 0.0)
         inicio_da_revelacao = GetTime();
@@ -2995,7 +3023,7 @@ void interface_mesa_desenhar(const Partida *partida, PokerChips aposta_escolhida
     desenhar_mao_ordenada(partida);
     animacoes_desenhar();
 
-    switch (partida->situacao) {
+    switch (situacao_mostrada) {
         case PARTIDA_VEZ_DO_JOGADOR:
             if (tela_de_trapacas == TRAPACAS_FECHADAS)
                 desenhar_acoes_do_jogador(partida, aposta_escolhida);
@@ -3031,11 +3059,12 @@ void interface_mesa_desenhar(const Partida *partida, PokerChips aposta_escolhida
             break;
     }
 
-    /* No canto de baixo à esquerda: o último acontecimento e a suspeita. */
-    if (eventos_registrados > 0)
+    /* No canto de baixo à esquerda: o último acontecimento e a suspeita. Com um aviso
+     * aberto, a linha espera: na roleta, ela contaria o resultado antes de o tambor parar. */
+    if (eventos_registrados > 0 && aviso_aberto == AVISO_NENHUM)
         DrawText(registro_de_eventos[eventos_registrados - 1], 32, 608, 16, COR_TEXTO_SUAVE);
 
-    if (partida->situacao != PARTIDA_ROLETA)
+    if (situacao_mostrada != PARTIDA_ROLETA)
         desenhar_suspeita_na_mesa(partida);
 
     /* A volta ao menu fica sozinha no alto da tela. */
