@@ -2,6 +2,7 @@
 #include "ui/animacoes.h"
 #include "ui/cartas.h"
 #include "ui/painel.h"
+#include "ui/texto.h"
 #include "raylib.h"
 
 #include <math.h>
@@ -60,9 +61,9 @@ static const char *ROTULOS_MENU[MENU_TOTAL] = { "CONTINUAR", "NOVO JOGO", "CONFI
  */
 static void desenhar_texto_centralizado(const char *texto, int y, int tamanho, Color cor)
 {
-    int largura = MeasureText(texto, tamanho);
+    int largura = texto_medir(texto, tamanho);
 
-    DrawText(texto, (LARGURA_TELA - largura) / 2, y, tamanho, cor);
+    texto_desenhar(texto, (LARGURA_TELA - largura) / 2, y, tamanho, cor);
 }
 
 /** Ajusta um PNG às dimensões lógicas da tela, preservando sua transparência. */
@@ -195,11 +196,11 @@ static bool mouse_se_moveu(void)
  */
 static int botao_de_texto(const char *texto, int x, int y, int tamanho, Color cor, int id)
 {
-    int largura = MeasureText(texto, tamanho);
+    int largura = texto_medir(texto, tamanho);
     Rectangle area = { (float)(x - 8), (float)(y - 4), (float)(largura + 16), (float)(tamanho + 8) };
     bool sobre = mouse_sobre(area);
 
-    DrawText(texto, x, y, tamanho, sobre ? COR_TEXTO : cor);
+    texto_desenhar(texto, x, y, tamanho, sobre ? COR_TEXTO : cor);
 
     if (sobre)
         DrawRectangle(x, y + tamanho + 2, largura, 2, COR_OURO);
@@ -211,18 +212,21 @@ static int botao_de_texto(const char *texto, int x, int y, int tamanho, Color co
 /** Como botao_de_texto, centralizado na largura da tela. */
 static void botao_centralizado(const char *texto, int y, int tamanho, Color cor, int id)
 {
-    botao_de_texto(texto, (LARGURA_TELA - MeasureText(texto, tamanho)) / 2, y, tamanho, cor, id);
+    botao_de_texto(texto, (LARGURA_TELA - texto_medir(texto, tamanho)) / 2, y, tamanho, cor, id);
 }
 
 /** Começa um quadro: limpa a janela e passa a desenhar nas coordenadas de LARGURA_TELA por ALTURA_TELA. */
 static void comecar_desenho(void)
 {
+    Camera2D camera = camera_da_janela();
+
     total_de_botoes = 0;
     cursor_sobre_botao = false;
+    texto_comecar_quadro(camera.zoom, camera.offset);
 
     BeginDrawing();
     ClearBackground(COR_FUNDO);
-    BeginMode2D(camera_da_janela());
+    BeginMode2D(camera);
 }
 
 /** Termina o quadro começado por comecar_desenho e troca o cursor se o mouse entrou ou saiu de um botão. */
@@ -240,6 +244,7 @@ static void terminar_desenho(void)
 void interface_iniciar(void)
 {
     InitWindow(LARGURA_TELA, ALTURA_TELA, TITULO_JANELA);
+    texto_iniciar();
     textura_menu = LoadTexture("assets/images/menu.png");
     textura_vitoria = LoadTexture("assets/images/vitoria.png");
     textura_derrota = LoadTexture("assets/images/derrota.png");
@@ -308,6 +313,7 @@ void interface_encerrar(void)
 
     cartas_encerrar();
     animacoes_encerrar();
+    texto_encerrar();
 
     CloseWindow();
 }
@@ -370,7 +376,7 @@ void interface_menu_desenhar(OpcaoMenu selecionada, bool continuar_disponivel, c
     for (int i = 0; i < MENU_TOTAL; i++) {
         int y = 345 + i * 62;
         bool apagada = i == MENU_CONTINUAR && !continuar_disponivel;
-        int largura = MeasureText(ROTULOS_MENU[i], 44);
+        int largura = texto_medir(ROTULOS_MENU[i], 44);
 
         if (i == (int)selecionada && !apagada)
             desenhar_texto_centralizado(TextFormat("> %s <", ROTULOS_MENU[i]), y, 44, COR_OURO);
@@ -417,8 +423,8 @@ void interface_confirmacao_desenhar(const char *pergunta, const char *detalhe)
                                     ALTURA_TELA - 60, 20, COR_TEXTO_SUAVE);
     }
 
-    botao_de_texto("SIM", LARGURA_TELA / 2 - 150 - MeasureText("SIM", 44) / 2, 450, 44, COR_OURO, BOTAO_SIM);
-    botao_de_texto("NÃO", LARGURA_TELA / 2 + 150 - MeasureText("NÃO", 44) / 2, 450, 44, COR_TEXTO_SUAVE, BOTAO_NAO);
+    botao_de_texto("SIM", LARGURA_TELA / 2 - 150 - texto_medir("SIM", 44) / 2, 450, 44, COR_OURO, BOTAO_SIM);
+    botao_de_texto("NÃO", LARGURA_TELA / 2 + 150 - texto_medir("NÃO", 44) / 2, 450, 44, COR_TEXTO_SUAVE, BOTAO_NAO);
 
     terminar_desenho();
 }
@@ -518,7 +524,7 @@ static void desenhar_volumes(const Configuracoes *configuracoes, int selecionada
 {
     static const char *rotulos[VOLUMES_TOTAL] = { "GERAL", "SFX", "MÚSICA" };
 
-    DrawText("SOM", 50, 250, 28, COR_OURO);
+    texto_desenhar("SOM", 50, 250, 28, COR_OURO);
     for (int canal = 0; canal < VOLUMES_TOTAL; canal++) {
         Rectangle barra = area_do_volume(canal);
         int volume = configuracoes_volume(configuracoes, (CanalVolume)canal);
@@ -527,20 +533,20 @@ static void desenhar_volumes(const Configuracoes *configuracoes, int selecionada
         float preenchido = barra.width * volume / 100.0f;
         const char *valor = TextFormat("%d", volume);
 
-        DrawText(rotulos[canal], (int)barra.x, (int)barra.y - 31, 22, cor);
-        DrawText(valor, (int)(barra.x + barra.width) - MeasureText(valor, 22),
-                 (int)barra.y - 31, 22, cor);
+        texto_desenhar(rotulos[canal], (int)barra.x, (int)barra.y - 31, 22, cor);
+        texto_desenhar(valor, (int)(barra.x + barra.width) - texto_medir(valor, 22),
+                       (int)barra.y - 31, 22, cor);
         DrawRectangleRec(barra, COR_FUNDO_CLARO);
         DrawRectangleRec((Rectangle){barra.x, barra.y, preenchido, barra.height}, COR_OURO);
         DrawCircleV((Vector2){barra.x + preenchido, barra.y + barra.height / 2.0f},
                     destacada ? 9.0f : 7.0f, cor);
-        DrawText("0", (int)barra.x, (int)barra.y + 15, 16, COR_TEXTO_SUAVE);
-        DrawText("100", (int)(barra.x + barra.width) - MeasureText("100", 16),
-                 (int)barra.y + 15, 16, COR_TEXTO_SUAVE);
+        texto_desenhar("0", (int)barra.x, (int)barra.y + 15, 16, COR_TEXTO_SUAVE);
+        texto_desenhar("100", (int)(barra.x + barra.width) - texto_medir("100", 16),
+                       (int)barra.y + 15, 16, COR_TEXTO_SUAVE);
         registrar_botao((Rectangle){barra.x - 10.0f, barra.y - 35.0f,
                                      barra.width + 20.0f, 64.0f}, BOTAO_VOLUME + canal);
     }
-    DrawText("Arraste ou use <- / -> e +/-", 50, 544, 16, COR_TEXTO_SUAVE);
+    texto_desenhar("Arraste ou use <- / -> e +/-", 50, 544, 16, COR_TEXTO_SUAVE);
 }
 
 void interface_configuracoes_desenhar(const Configuracoes *configuracoes, int selecionada)
@@ -577,8 +583,8 @@ void interface_configuracoes_desenhar(const Configuracoes *configuracoes, int se
             desenhar_texto_centralizado(linha, y, 36, cabe ? COR_TEXTO : COR_TEXTO_SUAVE);
         }
 
-        registrar_botao((Rectangle){ (float)((LARGURA_TELA - MeasureText(linha, 36)) / 2 - 40), (float)(y - 6),
-                                     (float)(MeasureText(linha, 36) + 80), 48.0f }, BOTAO_RESOLUCAO + i);
+        registrar_botao((Rectangle){ (float)((LARGURA_TELA - texto_medir(linha, 36)) / 2 - 40), (float)(y - 6),
+                                     (float)(texto_medir(linha, 36) + 80), 48.0f }, BOTAO_RESOLUCAO + i);
     }
 
     botao_centralizado("VOLTAR", textura_configuracoes.id != 0 ? 555 : 585,
@@ -1704,7 +1710,7 @@ static void botao_da_mesa(Rectangle area, const char *rotulo, bool principal, bo
 /** Botão único no canto da mesa (próxima mão, recomeçar...), em vermelho. */
 static void botao_unico_da_mesa(const char *rotulo, int id)
 {
-    float largura = (float)MeasureText(rotulo, 19) + 100.0f;
+    float largura = (float)texto_medir_negrito(rotulo, 19) + 100.0f;
 
     botao_da_mesa((Rectangle){ BOTOES_DA_MESA_DIREITA - largura, BOTOES_DA_MESA_Y, largura, BOTOES_DA_MESA_ALTURA },
                   rotulo, true, true, id);
@@ -1756,12 +1762,12 @@ static void desenhar_acoes_do_jogador(const Partida *partida, PokerChips aposta_
         int largura;
 
         snprintf(valor, sizeof valor, "%lld", (long long)aposta_escolhida);
-        largura = MeasureText(valor, 18);
+        largura = texto_medir(valor, 18);
         DrawRectangleRec(barra, Fade(PAINEL_FUNDO, 0.92f));
         DrawRectangleLinesEx(barra, 1.0f, Fade(PAINEL_OURO, 0.7f));
         botao_da_mesa(menos, "-", false, true, BOTAO_DIMINUIR);
         botao_da_mesa(mais, "+", false, true, BOTAO_AUMENTAR);
-        DrawText(valor, (int)(barra.x + (barra.width - (float)largura) / 2.0f), (int)(barra.y + 7.0f), 18, PAINEL_TEXTO);
+        texto_desenhar(valor, (int)(barra.x + (barra.width - (float)largura) / 2.0f), (int)(barra.y + 7.0f), 18, PAINEL_TEXTO);
     }
 }
 
@@ -2034,8 +2040,8 @@ static void desenhar_custo(PokerChips custo, float direita, float y, int tamanho
     else
         snprintf(texto, sizeof texto, "grátis");
 
-    largura = MeasureText(texto, tamanho);
-    DrawText(texto, (int)(direita - (float)largura), (int)y, tamanho, Fade(PAINEL_TEXTO, opacidade));
+    largura = texto_medir(texto, tamanho);
+    texto_desenhar(texto, (int)(direita - (float)largura), (int)y, tamanho, Fade(PAINEL_TEXTO, opacidade));
 
     if (custo > 0)
         painel_icone(ICONE_FICHA, (Rectangle){ direita - (float)largura - (float)tamanho - 6.0f, y - 1.0f,
@@ -2055,7 +2061,7 @@ static Vector2 ponto_no_recorte(Texture2D textura, Rectangle janela, Vector2 pos
 /** Texto centralizado na largura de uma área. */
 static void texto_no_meio(const char *texto, Rectangle area, float y, int tamanho, Color cor)
 {
-    DrawText(texto, (int)(area.x + (area.width - (float)MeasureText(texto, tamanho)) / 2.0f), (int)y, tamanho, cor);
+    texto_desenhar(texto, (int)(area.x + (area.width - (float)texto_medir(texto, tamanho)) / 2.0f), (int)y, tamanho, cor);
 }
 
 static int suspeita_media(const Partida *partida);
@@ -2093,7 +2099,7 @@ static void desenhar_lista_de_trapacas(const Partida *partida, float abertura, b
     painel_desenhar(painel, abertura);
     painel_icone(ICONE_MASCARA, (Rectangle){ painel.x + 22.0f, painel.y + 18.0f, 44.0f, 34.0f },
                  Fade(PAINEL_OURO_VIVO, abertura));
-    DrawText("TRAPACEAR", (int)(painel.x + 78.0f), (int)(painel.y + 20.0f), 32, Fade(PAINEL_OURO_VIVO, abertura));
+    texto_desenhar("TRAPACEAR", (int)(painel.x + 78.0f), (int)(painel.y + 20.0f), 32, Fade(PAINEL_OURO_VIVO, abertura));
     DrawLineEx((Vector2){ painel.x + 22.0f, painel.y + 64.0f },
                (Vector2){ painel.x + painel.width - 22.0f, painel.y + 64.0f }, 1.0f, Fade(PAINEL_OURO, 0.6f * abertura));
 
@@ -2119,11 +2125,11 @@ static void desenhar_lista_de_trapacas(const Partida *partida, float abertura, b
                      Fade(vale ? PAINEL_OURO_VIVO : PAINEL_TEXTO_SUAVE, abertura));
 
         snprintf(numero, sizeof numero, "%d", g + 1);
-        DrawText(numero, (int)(caixa.x + 3.0f), (int)(caixa.y + 2.0f), 12, Fade(PAINEL_TEXTO_SUAVE, abertura));
-        DrawText(NOME_DO_GRUPO[g], (int)(linha.x + 82.0f), (int)(linha.y + 16.0f), 21,
-                 Fade(vale ? PAINEL_TEXTO : PAINEL_TEXTO_SUAVE, abertura));
-        DrawText(RESUMO_DO_GRUPO[g], (int)(linha.x + 82.0f), (int)(linha.y + 48.0f), 15,
-                 Fade(PAINEL_TEXTO_SUAVE, abertura));
+        texto_desenhar(numero, (int)(caixa.x + 3.0f), (int)(caixa.y + 2.0f), 12, Fade(PAINEL_TEXTO_SUAVE, abertura));
+        texto_desenhar(NOME_DO_GRUPO[g], (int)(linha.x + 82.0f), (int)(linha.y + 16.0f), 21,
+                       Fade(vale ? PAINEL_TEXTO : PAINEL_TEXTO_SUAVE, abertura));
+        texto_desenhar(RESUMO_DO_GRUPO[g], (int)(linha.x + 82.0f), (int)(linha.y + 48.0f), 15,
+                       Fade(PAINEL_TEXTO_SUAVE, abertura));
 
         desenhar_custo(partida_custo_da_trapaca(partida, pedido), linha.x + linha.width - 14.0f,
                        linha.y + 14.0f, 20, abertura);
@@ -2136,15 +2142,15 @@ static void desenhar_lista_de_trapacas(const Partida *partida, float abertura, b
             registrar_botao(linha, BOTAO_TRAPACA + g);
     }
 
-    DrawText("1 a 5 ou setas escolhem    ENTER usa    ESC fecha", (int)(painel.x + 22.0f),
-             (int)(painel.y + painel.height - 32.0f), 15, Fade(PAINEL_TEXTO_SUAVE, abertura));
+    texto_desenhar("1 a 5 ou setas escolhem    ENTER usa    ESC fecha", (int)(painel.x + 22.0f),
+                   (int)(painel.y + painel.height - 32.0f), 15, Fade(PAINEL_TEXTO_SUAVE, abertura));
 }
 
 /** Rótulo e valor de uma medida do detalhe (custo ou risco). */
 static void desenhar_medida(const char *rotulo, const char *valor, float x, float y, Color cor, float opacidade)
 {
-    DrawText(rotulo, (int)x, (int)y, 15, Fade(PAINEL_TEXTO_SUAVE, opacidade));
-    DrawText(valor, (int)x, (int)(y + 22.0f), 30, Fade(cor, opacidade));
+    texto_desenhar(rotulo, (int)x, (int)y, 15, Fade(PAINEL_TEXTO_SUAVE, opacidade));
+    texto_desenhar(valor, (int)x, (int)(y + 22.0f), 30, Fade(cor, opacidade));
 }
 
 /** Painel do meio: o que a trapaça destacada faz, quanto custa e o risco. */
@@ -2177,8 +2183,8 @@ static void desenhar_detalhe(const Partida *partida, float abertura, bool servic
     painel_moldura(caixa, PAINEL_OURO, conteudo);
     painel_icone(ICONE_DO_GRUPO[g], (Rectangle){ caixa.x + 10.0f, caixa.y + 10.0f, 50.0f, 50.0f },
                  Fade(PAINEL_OURO_VIVO, conteudo));
-    DrawText(NOME_DO_GRUPO[g], (int)(x + 88.0f), (int)(painel.y + 32.0f), 23, Fade(PAINEL_TEXTO, conteudo));
-    DrawText(RESUMO_DO_GRUPO[g], (int)(x + 88.0f), (int)(painel.y + 66.0f), 15, Fade(PAINEL_TEXTO_SUAVE, conteudo));
+    texto_desenhar(NOME_DO_GRUPO[g], (int)(x + 88.0f), (int)(painel.y + 32.0f), 23, Fade(PAINEL_TEXTO, conteudo));
+    texto_desenhar(RESUMO_DO_GRUPO[g], (int)(x + 88.0f), (int)(painel.y + 66.0f), 15, Fade(PAINEL_TEXTO_SUAVE, conteudo));
 
     y = painel.y + 114.0f;
     y += (float)painel_texto_quebrado(DESCRICAO_DO_GRUPO[g], (Rectangle){ x, y, largura, 120.0f }, 17,
@@ -2203,8 +2209,8 @@ static void desenhar_detalhe(const Partida *partida, float abertura, bool servic
             painel_icone(ICONE_DO_SERVICO[i], (Rectangle){ linha.x + 8.0f, linha.y + 7.0f, 32.0f, 32.0f },
                          Fade(vale ? PAINEL_OURO_VIVO : PAINEL_TEXTO_SUAVE, conteudo));
             snprintf(rotulo, sizeof rotulo, "%d  %s", i + 1, NOME_DO_SERVICO[i]);
-            DrawText(rotulo, (int)(linha.x + 50.0f), (int)(linha.y + 15.0f), 17,
-                     Fade(vale ? PAINEL_TEXTO : PAINEL_TEXTO_SUAVE, conteudo));
+            texto_desenhar(rotulo, (int)(linha.x + 50.0f), (int)(linha.y + 15.0f), 17,
+                           Fade(vale ? PAINEL_TEXTO : PAINEL_TEXTO_SUAVE, conteudo));
             desenhar_custo(partida_custo_da_trapaca(partida, servico), linha.x + linha.width - 10.0f,
                            linha.y + 14.0f, 18, conteudo);
 
@@ -2214,10 +2220,10 @@ static void desenhar_detalhe(const Partida *partida, float abertura, bool servic
 
         y += 3.0f * 52.0f + 2.0f;
         snprintf(texto, sizeof texto, "Risco de o dealer não aceitar: %d%%", PARTIDA_CHANCE_DO_DEALER_RECUSAR);
-        DrawText(texto, (int)x, (int)y, 16, Fade(PAINEL_TEXTO_SUAVE, conteudo));
+        texto_desenhar(texto, (int)x, (int)y, 16, Fade(PAINEL_TEXTO_SUAVE, conteudo));
         y += 26.0f;
         snprintf(texto, sizeof texto, "RISCO DE SER DESCOBERTO: %d%%", chance);
-        DrawText(texto, (int)x, (int)y, 15, Fade(cor_do_risco(chance), conteudo));
+        texto_desenhar(texto, (int)x, (int)y, 15, Fade(cor_do_risco(chance), conteudo));
         y += 22.0f;
     } else {
         PokerChips custo = partida_custo_da_trapaca(partida, tipo);
@@ -2283,7 +2289,7 @@ static void desenhar_detalhe(const Partida *partida, float abertura, bool servic
            : (status != POKER_OK ? motivo_da_trapaca(status) : NULL);
 
     if (motivo != NULL)
-        DrawText(motivo, (int)x, (int)(painel.y + painel.height - 108.0f), 17, PAINEL_VERMELHO_VIVO);
+        texto_desenhar(motivo, (int)x, (int)(painel.y + painel.height - 108.0f), 17, PAINEL_VERMELHO_VIVO);
 
     botao_de_painel((Rectangle){ x, painel.y + painel.height - 78.0f, largura, 54.0f },
                     suborno ? (servicos_interativos ? "PEDIR ESTE SERVIÇO" : "ESCOLHER SERVIÇO") : "USAR",
@@ -2300,10 +2306,10 @@ static void desenhar_carta_da_mao(const Partida *partida, float abertura)
     painel_desenhar(painel, abertura);
     painel_icone(manga ? ICONE_AS : ICONE_MARCA, (Rectangle){ painel.x + 26.0f, painel.y + 22.0f, 54.0f, 54.0f },
                  Fade(PAINEL_OURO_VIVO, abertura));
-    DrawText(manga ? "ÁS NA MANGA" : "MARCAR CARTA", (int)(painel.x + 96.0f), (int)(painel.y + 26.0f), 30,
-             Fade(PAINEL_OURO_VIVO, abertura));
-    DrawText(manga ? "Qual carta da sua mão vai para a manga?" : "Qual carta da sua mão você marca?",
-             (int)(painel.x + 96.0f), (int)(painel.y + 62.0f), 18, Fade(PAINEL_TEXTO, abertura));
+    texto_desenhar(manga ? "ÁS NA MANGA" : "MARCAR CARTA", (int)(painel.x + 96.0f), (int)(painel.y + 26.0f), 30,
+                   Fade(PAINEL_OURO_VIVO, abertura));
+    texto_desenhar(manga ? "Qual carta da sua mão vai para a manga?" : "Qual carta da sua mão você marca?",
+                   (int)(painel.x + 96.0f), (int)(painel.y + 62.0f), 18, Fade(PAINEL_TEXTO, abertura));
 
     for (int i = 0; i < 2; i++) {
         PokerCard carta = partida->mao.cartas[TORNEIO_ASSENTO_JOGADOR][i];
@@ -2323,8 +2329,8 @@ static void desenhar_carta_da_mao(const Partida *partida, float abertura)
             DrawRectangleRec(area, Fade(BLACK, 0.55f));
 
         snprintf(rotulo, sizeof rotulo, "%d%s", i + 1, vale ? "" : "  (já marcada)");
-        DrawText(rotulo, (int)(area.x + (area.width - (float)MeasureText(rotulo, 22)) / 2.0f),
-                 (int)(area.y + area.height + 16.0f), 22, vale ? PAINEL_OURO_VIVO : PAINEL_TEXTO_SUAVE);
+        texto_desenhar(rotulo, (int)(area.x + (area.width - (float)texto_medir(rotulo, 22)) / 2.0f),
+                       (int)(area.y + area.height + 16.0f), 22, vale ? PAINEL_OURO_VIVO : PAINEL_TEXTO_SUAVE);
         registrar_botao(clique, BOTAO_CARTA_DA_MAO + i);
     }
 
@@ -2336,16 +2342,16 @@ static void desenhar_carta_da_mao(const Partida *partida, float abertura)
         DrawTriangle((Vector2){ meio, 320.0f }, (Vector2){ meio - 12.0f, 312.0f }, (Vector2){ meio - 12.0f, 328.0f },
                      PAINEL_OURO_VIVO);
         cartas_desenhar_frente(partida->cheats.carta_na_manga, false, na_manga);
-        DrawText("NA MANGA", (int)(na_manga.x + (na_manga.width - (float)MeasureText("NA MANGA", 22)) / 2.0f),
-                 (int)(na_manga.y + na_manga.height + 16.0f), 22, PAINEL_OURO);
+        texto_desenhar("NA MANGA", (int)(na_manga.x + (na_manga.width - (float)texto_medir("NA MANGA", 22)) / 2.0f),
+                       (int)(na_manga.y + na_manga.height + 16.0f), 22, PAINEL_OURO);
     }
 
     if (aviso_das_trapacas != NULL)
-        DrawText(aviso_das_trapacas, (int)(painel.x + 30.0f), (int)(painel.y + painel.height - 124.0f), 18,
-                 PAINEL_VERMELHO_VIVO);
+        texto_desenhar(aviso_das_trapacas, (int)(painel.x + 30.0f), (int)(painel.y + painel.height - 124.0f), 18,
+                       PAINEL_VERMELHO_VIVO);
 
-    DrawText("1, 2 ou setas e ENTER    ESC volta", (int)(painel.x + 30.0f),
-             (int)(painel.y + painel.height - 66.0f), 16, PAINEL_TEXTO_SUAVE);
+    texto_desenhar("1, 2 ou setas e ENTER    ESC volta", (int)(painel.x + 30.0f),
+                   (int)(painel.y + painel.height - 66.0f), 16, PAINEL_TEXTO_SUAVE);
     botao_de_painel((Rectangle){ painel.x + painel.width - 470.0f, painel.y + painel.height - 84.0f, 200.0f, 52.0f },
                     "VOLTAR", 20, false, true, BOTAO_VOLTAR_DAS_TRAPACAS);
     botao_de_painel((Rectangle){ painel.x + painel.width - 256.0f, painel.y + painel.height - 84.0f, 230.0f, 52.0f },
@@ -2367,11 +2373,11 @@ static void desenhar_grade(float abertura)
     painel_desenhar(painel, abertura);
     painel_icone(na_mesa ? ICONE_CARTA_MESA : ICONE_CARTA_MAO,
                  (Rectangle){ painel.x + 26.0f, painel.y + 20.0f, 50.0f, 50.0f }, Fade(PAINEL_OURO_VIVO, abertura));
-    DrawText(na_mesa ? "SUBORNO: CARTA NA MESA" : "SUBORNO: CARTA NA SUA MÃO", (int)(painel.x + 92.0f),
-             (int)(painel.y + 22.0f), 28, Fade(PAINEL_OURO_VIVO, abertura));
-    DrawText(na_mesa ? "O dealer põe a carta escolhida como a primeira da próxima rua."
-                     : "O dealer te entrega a carta escolhida na próxima mão.",
-             (int)(painel.x + 92.0f), (int)(painel.y + 58.0f), 17, Fade(PAINEL_TEXTO, abertura));
+    texto_desenhar(na_mesa ? "SUBORNO: CARTA NA MESA" : "SUBORNO: CARTA NA SUA MÃO", (int)(painel.x + 92.0f),
+                   (int)(painel.y + 22.0f), 28, Fade(PAINEL_OURO_VIVO, abertura));
+    texto_desenhar(na_mesa ? "O dealer põe a carta escolhida como a primeira da próxima rua."
+                           : "O dealer te entrega a carta escolhida na próxima mão.",
+                   (int)(painel.x + 92.0f), (int)(painel.y + 58.0f), 17, Fade(PAINEL_TEXTO, abertura));
 
     for (int linha_da_grade = 0; linha_da_grade < 4; linha_da_grade++) {
         int naipe = 3 - linha_da_grade;
@@ -2400,14 +2406,14 @@ static void desenhar_grade(float abertura)
 
     nome_da_carta(cursor, nome, sizeof nome);
     snprintf(linha, sizeof linha, "%s%s", nome, carta_esta_a_vista(cursor) ? "  (você já vê esta carta)" : "");
-    DrawText(linha, (int)x0, (int)(y0 + 4.0f * 97.0f + 6.0f), 24,
-             carta_esta_a_vista(cursor) ? PAINEL_TEXTO_SUAVE : PAINEL_TEXTO);
+    texto_desenhar(linha, (int)x0, (int)(y0 + 4.0f * 97.0f + 6.0f), 24,
+                   carta_esta_a_vista(cursor) ? PAINEL_TEXTO_SUAVE : PAINEL_TEXTO);
 
     if (aviso_das_trapacas != NULL)
-        DrawText(aviso_das_trapacas, (int)x0, (int)(y0 + 4.0f * 97.0f + 40.0f), 17, PAINEL_VERMELHO_VIVO);
+        texto_desenhar(aviso_das_trapacas, (int)x0, (int)(y0 + 4.0f * 97.0f + 40.0f), 17, PAINEL_VERMELHO_VIVO);
 
-    DrawText("Setas ou mouse escolhem    ENTER pede    ESC volta", (int)x0,
-             (int)(painel.y + painel.height - 46.0f), 16, PAINEL_TEXTO_SUAVE);
+    texto_desenhar("Setas ou mouse escolhem    ENTER pede    ESC volta", (int)x0,
+                   (int)(painel.y + painel.height - 46.0f), 16, PAINEL_TEXTO_SUAVE);
     botao_de_painel((Rectangle){ painel.x + painel.width - 470.0f, painel.y + painel.height - 70.0f, 200.0f, 50.0f },
                     "VOLTAR", 20, false, true, BOTAO_VOLTAR_DAS_TRAPACAS);
     botao_de_painel((Rectangle){ painel.x + painel.width - 256.0f, painel.y + painel.height - 70.0f, 230.0f, 50.0f },
@@ -2497,7 +2503,7 @@ static void desenhar_risco(const Partida *partida, float abertura)
 
     painel_desenhar(painel, abertura);
     painel_icone(ICONE_AVISO, (Rectangle){ x, y, 60.0f, 60.0f }, Fade(PAINEL_VERMELHO_VIVO, abertura));
-    DrawText("SUSPEITA", (int)(x + 80.0f), (int)(y + 8.0f), 44, Fade(PAINEL_VERMELHO_VIVO, abertura));
+    texto_desenhar("SUSPEITA", (int)(x + 80.0f), (int)(y + 8.0f), 44, Fade(PAINEL_VERMELHO_VIVO, abertura));
     y += 84.0f;
 
     y += (float)painel_texto_quebrado(frase_do_risco(chance), (Rectangle){ x, y, painel.width - 60.0f, 60.0f },
@@ -2507,30 +2513,30 @@ static void desenhar_risco(const Partida *partida, float abertura)
                                       Fade(PAINEL_TEXTO_SUAVE, abertura));
     y += 22.0f;
 
-    DrawText("CHANCE DE SER DESCOBERTO", (int)x, (int)y, 16, Fade(PAINEL_TEXTO_SUAVE, abertura));
+    texto_desenhar("CHANCE DE SER DESCOBERTO", (int)x, (int)y, 16, Fade(PAINEL_TEXTO_SUAVE, abertura));
     y += 26.0f;
     painel_barra((Rectangle){ x, y, painel.width - 190.0f, 28.0f }, enchimento / 100.0f, 0, cor_do_risco(chance));
     snprintf(texto, sizeof texto, "%d%%", (int)(enchimento + 0.5f));
-    DrawText(texto, (int)(painel.x + painel.width - 140.0f), (int)(y - 4.0f), 36, cor_do_risco(chance));
+    texto_desenhar(texto, (int)(painel.x + painel.width - 140.0f), (int)(y - 4.0f), 36, cor_do_risco(chance));
     y += 48.0f;
 
     if (tipo == PEDIDO_SUBORNO_MESA || tipo == PEDIDO_SUBORNO_MAO || tipo == PEDIDO_SUBORNO_VER) {
         snprintf(texto, sizeof texto, "Chance de o dealer não aceitar: %d%% (ele fica com o dinheiro).",
                  PARTIDA_CHANCE_DO_DEALER_RECUSAR);
-        DrawText(texto, (int)x, (int)y, 16, Fade(PAINEL_TEXTO_SUAVE, abertura));
+        texto_desenhar(texto, (int)x, (int)y, 16, Fade(PAINEL_TEXTO_SUAVE, abertura));
         y += 24.0f;
     }
 
     snprintf(texto, sizeof texto, "Se for pego: roleta russa com %d bala%s no tambor.", balas, balas == 1 ? "" : "s");
-    DrawText(texto, (int)x, (int)y, 16, Fade(PAINEL_TEXTO_SUAVE, abertura));
+    texto_desenhar(texto, (int)x, (int)y, 16, Fade(PAINEL_TEXTO_SUAVE, abertura));
     y += 24.0f;
 
     if (custo > 0) {
         snprintf(texto, sizeof texto, "Custo: %lld fichas, pagas na hora.", (long long)custo);
-        DrawText(texto, (int)x, (int)y, 16, Fade(PAINEL_TEXTO_SUAVE, abertura));
+        texto_desenhar(texto, (int)x, (int)y, 16, Fade(PAINEL_TEXTO_SUAVE, abertura));
     }
 
-    DrawText("ENTER continua    ESC recua", (int)x, (int)(painel.y + painel.height - 108.0f), 16, PAINEL_TEXTO_SUAVE);
+    texto_desenhar("ENTER continua    ESC recua", (int)x, (int)(painel.y + painel.height - 108.0f), 16, PAINEL_TEXTO_SUAVE);
     botao_de_painel((Rectangle){ x, painel.y + painel.height - 80.0f, 280.0f, 56.0f }, "CONTINUAR", 24, false, true,
                     BOTAO_CONTINUAR_TRAPACA);
     botao_de_painel((Rectangle){ painel.x + painel.width - 310.0f, painel.y + painel.height - 80.0f, 280.0f, 56.0f },
@@ -2562,7 +2568,7 @@ static void desenhar_trapacas(const Partida *partida)
             desenhar_lista_de_trapacas(partida, 1.0f, false);
             DrawRectangle(32, 80, 476, 584, Fade(BLACK, 0.4f));
             desenhar_detalhe(partida, 1.0f, true);
-            DrawText("1 a 3 ou setas escolhem o serviço    ESC volta", 560, 676, 15, PAINEL_TEXTO_SUAVE);
+            texto_desenhar("1 a 3 ou setas escolhem o serviço    ESC volta", 560, 676, 15, PAINEL_TEXTO_SUAVE);
             break;
 
         case TRAPACAS_CARTA_DA_MAO:
@@ -2585,7 +2591,7 @@ static void desenhar_trapacas(const Partida *partida)
 /** Botão de fechar dos avisos, centralizado no painel. */
 static void botao_do_aviso(Rectangle painel, const char *rotulo, bool principal)
 {
-    float largura = (float)MeasureText(rotulo, 22) + 80.0f;
+    float largura = (float)texto_medir_negrito(rotulo, 22) + 80.0f;
 
     botao_de_painel((Rectangle){ painel.x + (painel.width - largura) / 2.0f, painel.y + painel.height - 78.0f,
                                  largura, 54.0f }, rotulo, 22, principal, true, BOTAO_FECHAR_AVISO);
@@ -2596,13 +2602,13 @@ static void desenhar_aviso_do_cumplice(float abertura)
     Rectangle painel = { 300.0f, 96.0f, 680.0f, 520.0f };
     float subida = (1.0f - painel_suave(painel_progresso(inicio_do_aviso + 0.25, 0.5))) * 50.0f;
     char texto[TAMANHO_LINHA];
-    int largura_titulo = MeasureText("INFORMAÇÃO DO CÚMPLICE", 28);
+    int largura_titulo = texto_medir("INFORMAÇÃO DO CÚMPLICE", 28);
 
     painel_desenhar(painel, abertura);
     painel_icone(ICONE_BINOCULO, (Rectangle){ painel.x + (painel.width - (float)largura_titulo) / 2.0f - 58.0f,
                                               painel.y + 22.0f, 44.0f, 40.0f }, Fade(PAINEL_OURO_VIVO, abertura));
-    DrawText("INFORMAÇÃO DO CÚMPLICE", (int)(painel.x + (painel.width - (float)largura_titulo) / 2.0f),
-             (int)(painel.y + 28.0f), 28, Fade(PAINEL_OURO_VIVO, abertura));
+    texto_desenhar("INFORMAÇÃO DO CÚMPLICE", (int)(painel.x + (painel.width - (float)largura_titulo) / 2.0f),
+                   (int)(painel.y + 28.0f), 28, Fade(PAINEL_OURO_VIVO, abertura));
 
     for (int i = 0; i < 2; i++)
         cartas_desenhar_verso(marcou_carta_do_adversario[i],
@@ -2628,8 +2634,8 @@ static void desenhar_aviso_das_cartas(float abertura)
     painel_desenhar(painel, abertura);
     desenhar_recorte(textura_dealer, DEALER_RECORTE, (Vector2){ painel.x + 20.0f, painel.y + 70.0f }, 340.0f, 0.0f,
                      Fade(WHITE, abertura));
-    DrawText("O DEALER MOSTROU AS CARTAS", (int)(painel.x + 360.0f), (int)(painel.y + 30.0f), 26,
-             Fade(PAINEL_OURO_VIVO, abertura));
+    texto_desenhar("O DEALER MOSTROU AS CARTAS", (int)(painel.x + 360.0f), (int)(painel.y + 30.0f), 26,
+                   Fade(PAINEL_OURO_VIVO, abertura));
 
     for (int i = 0; i < 2; i++) {
         float t = painel_progresso(inicio_do_aviso + 0.3 + 0.35 * (double)i, 0.45);
@@ -2665,7 +2671,7 @@ static void desenhar_aviso_da_bebida(const Partida *partida, float abertura)
     painel_desenhar(painel, abertura);
     painel_icone(ICONE_GARRAFA, (Rectangle){ painel.x + 28.0f, painel.y + 24.0f, 56.0f, 56.0f },
                  Fade(PAINEL_OURO_VIVO, abertura));
-    DrawText("BEBIDA BATIZADA", (int)(painel.x + 100.0f), (int)(painel.y + 36.0f), 32, Fade(PAINEL_OURO_VIVO, abertura));
+    texto_desenhar("BEBIDA BATIZADA", (int)(painel.x + 100.0f), (int)(painel.y + 36.0f), 32, Fade(PAINEL_OURO_VIVO, abertura));
     painel_papel((Rectangle){ painel.x + 30.0f, painel.y + 116.0f, painel.width - 60.0f, 120.0f },
                  "Ele bebeu sem perceber. Pelas próximas 3 mãos ele joga pior e desconfia menos de você.", 20);
     botao_do_aviso(painel, "CONTINUAR", false);
@@ -2684,9 +2690,9 @@ static void desenhar_aviso_descoberto(const Partida *partida, float abertura)
     DrawRectangleGradientH(600, 60, 200, 660, Fade(BLACK, 0.6f * abertura), Fade(BLACK, 0.0f));
 
     painel_desenhar(painel, abertura);
-    DrawText("DESCOBERTO!", (int)(painel.x + 30.0f), (int)(painel.y + 34.0f), 58, PAINEL_VERMELHO_VIVO);
-    DrawText("O dealer viu tudo.", (int)(painel.x + 32.0f), (int)(painel.y + 120.0f), 28, PAINEL_TEXTO);
-    DrawText("Agora quem decide é o tambor.", (int)(painel.x + 32.0f), (int)(painel.y + 162.0f), 22, PAINEL_TEXTO_SUAVE);
+    texto_desenhar("DESCOBERTO!", (int)(painel.x + 30.0f), (int)(painel.y + 34.0f), 58, PAINEL_VERMELHO_VIVO);
+    texto_desenhar("O dealer viu tudo.", (int)(painel.x + 32.0f), (int)(painel.y + 120.0f), 28, PAINEL_TEXTO);
+    texto_desenhar("Agora quem decide é o tambor.", (int)(painel.x + 32.0f), (int)(painel.y + 162.0f), 22, PAINEL_TEXTO_SUAVE);
     painel_tambor((Vector2){ painel.x + painel.width - 90.0f, painel.y + 190.0f }, 52.0f, partida->risco.balas_roleta,
                   (float)GetTime() * 0.6f);
     botao_do_aviso(painel, "ENCARAR A ROLETA", true);
@@ -2724,7 +2730,7 @@ static void desenhar_aviso_da_roleta(float abertura)
         float subida = painel_suave(depois) * 30.0f;
         Color tinta = Fade(PAINEL_TEXTO, 1.0f - 0.6f * depois);
 
-        DrawText("click", (int)(boca.x + 50.0f), (int)(boca.y - 64.0f - subida), 34, tinta);
+        texto_desenhar("click", (int)(boca.x + 50.0f), (int)(boca.y - 64.0f - subida), 34, tinta);
         DrawLineEx((Vector2){ boca.x + 30.0f, boca.y - 30.0f }, (Vector2){ boca.x + 46.0f, boca.y - 44.0f }, 3.0f, tinta);
         DrawLineEx((Vector2){ boca.x + 36.0f, boca.y - 12.0f }, (Vector2){ boca.x + 56.0f, boca.y - 16.0f }, 3.0f, tinta);
         DrawLineEx((Vector2){ boca.x + 22.0f, boca.y - 40.0f }, (Vector2){ boca.x + 28.0f, boca.y - 60.0f }, 3.0f, tinta);
@@ -2812,23 +2818,23 @@ static void desenhar_roleta(const Partida *partida)
     desenhar_dealer_armado(0.0f, (Color){ 236, 224, 214, 255 });
 
     painel_desenhar(painel, 1.0f);
-    DrawText("ROLETA RUSSA", (int)(painel.x + 28.0f), (int)(painel.y + 24.0f), 32, PAINEL_VERMELHO_VIVO);
+    texto_desenhar("ROLETA RUSSA", (int)(painel.x + 28.0f), (int)(painel.y + 24.0f), 32, PAINEL_VERMELHO_VIVO);
     painel_tambor((Vector2){ painel.x + 125.0f, painel.y + 196.0f }, 92.0f, balas, 0.0f);
 
-    DrawText(partida->roleta_motivo == ROLETA_DESCOBERTO ? "O dealer te pegou." : "Você faliu.",
-             (int)x, (int)(painel.y + 92.0f), 22, PAINEL_TEXTO);
+    texto_desenhar(partida->roleta_motivo == ROLETA_DESCOBERTO ? "O dealer te pegou." : "Você faliu.",
+                   (int)x, (int)(painel.y + 92.0f), 22, PAINEL_TEXTO);
     snprintf(texto, sizeof texto, "%d bala%s em 6 câmaras.", balas, balas == 1 ? "" : "s");
-    DrawText(texto, (int)x, (int)(painel.y + 128.0f), 20, PAINEL_TEXTO_SUAVE);
+    texto_desenhar(texto, (int)x, (int)(painel.y + 128.0f), 20, PAINEL_TEXTO_SUAVE);
     snprintf(texto, sizeof texto, "Chance de morrer: %d%%", balas * 100 / 6);
-    DrawText(texto, (int)x, (int)(painel.y + 158.0f), 20, cor_do_risco(balas * 100 / 6));
+    texto_desenhar(texto, (int)x, (int)(painel.y + 158.0f), 20, cor_do_risco(balas * 100 / 6));
 
     if (partida->roleta_motivo == ROLETA_FALENCIA) {
         snprintf(texto, sizeof texto, "Se sobreviver, volta com %lld fichas.",
                  (long long)(torneio_fichas_iniciais_adversario(partida->torneio.confronto) / 2));
-        DrawText(texto, (int)x, (int)(painel.y + 188.0f), 18, PAINEL_TEXTO_SUAVE);
+        texto_desenhar(texto, (int)x, (int)(painel.y + 188.0f), 18, PAINEL_TEXTO_SUAVE);
     }
 
-    DrawText("O dealer aponta. ENTER e ele atira.", (int)x, (int)(painel.y + 222.0f), 17, PAINEL_TEXTO_SUAVE);
+    texto_desenhar("O dealer aponta. ENTER e ele atira.", (int)x, (int)(painel.y + 222.0f), 17, PAINEL_TEXTO_SUAVE);
     botao_de_painel((Rectangle){ x - 30.0f, painel.y + painel.height - 84.0f, 300.0f, 56.0f }, "ENCARAR O CANO", 22,
                     true, true, BOTAO_CONTINUAR);
 }
@@ -2909,7 +2915,7 @@ static int suspeita_media(const Partida *partida)
 /** Suspeita no canto de baixo da mesa: só o rótulo e a barra, como nos mockups. */
 static void desenhar_suspeita_na_mesa(const Partida *partida)
 {
-    DrawText("SUSPEITA", 32, 642, 16, PAINEL_OURO);
+    texto_desenhar("SUSPEITA", 32, 642, 16, PAINEL_OURO);
     painel_barra((Rectangle){ 32.0f, 664.0f, 200.0f, 12.0f }, (float)suspeita_media(partida) / 100.0f, 5,
                  PAINEL_VERMELHO_VIVO);
 }
@@ -2926,13 +2932,13 @@ static void desenhar_recado(void)
         return;
 
     opacidade = idade < 0.25f ? idade / 0.25f : (idade > 2.8f ? (3.4f - idade) / 0.6f : 1.0f);
-    largura = (float)MeasureText(texto_do_recado, 18) + 90.0f;
+    largura = (float)texto_medir(texto_do_recado, 18) + 90.0f;
     area = (Rectangle){ ((float)LARGURA_TELA - largura) / 2.0f, 552.0f, largura, 46.0f };
 
     painel_desenhar(area, opacidade);
     painel_icone(icone_do_recado, (Rectangle){ area.x + 14.0f, area.y + 8.0f, 30.0f, 30.0f },
                  Fade(PAINEL_OURO_VIVO, opacidade));
-    DrawText(texto_do_recado, (int)(area.x + 58.0f), (int)(area.y + 14.0f), 18, Fade(PAINEL_TEXTO, opacidade));
+    texto_desenhar(texto_do_recado, (int)(area.x + 58.0f), (int)(area.y + 14.0f), 18, Fade(PAINEL_TEXTO, opacidade));
 }
 
 /** Revela a mão do adversário somente após um showdown e as animações da mesa. */
@@ -3161,16 +3167,16 @@ static bool linha_da_mao_do_jogador(int linha)
 static void desenhar_etiqueta_da_sua_mao(float x, float y, float opacidade)
 {
     const char *texto = "SUA MÃO";
-    Rectangle etiqueta = { x, y, (float)MeasureText(texto, 12) + 14.0f, 20.0f };
+    Rectangle etiqueta = { x, y, (float)texto_medir(texto, 12) + 14.0f, 20.0f };
 
     DrawRectangleRec(etiqueta, Fade(PAINEL_OURO_VIVO, opacidade));
-    DrawText(texto, (int)(x + 7.0f), (int)(y + 4.0f), 12, Fade(PAINEL_FUNDO, opacidade));
+    texto_desenhar(texto, (int)(x + 7.0f), (int)(y + 4.0f), 12, Fade(PAINEL_FUNDO, opacidade));
 }
 
 /** Texto alinhado à direita, terminando em x = direita. */
 static void texto_a_direita(const char *texto, float direita, float y, int tamanho, Color cor)
 {
-    DrawText(texto, (int)(direita - (float)MeasureText(texto, tamanho)), (int)y, tamanho, cor);
+    texto_desenhar(texto, (int)(direita - (float)texto_medir(texto, tamanho)), (int)y, tamanho, cor);
 }
 
 /** Lista das nove mãos, à esquerda, com o exemplo de cada uma em cartas pequenas. */
@@ -3181,9 +3187,9 @@ static void desenhar_lista_de_maos(float abertura)
     float passo = passo_do_quadro(12.0f);
 
     painel_desenhar(painel, abertura);
-    DrawText("MÃOS DO PÔQUER", (int)(painel.x + 22.0f), (int)(painel.y + 18.0f), 30, Fade(PAINEL_OURO_VIVO, abertura));
-    DrawText("Da mais forte para a mais fraca", (int)(painel.x + 22.0f), (int)(painel.y + 54.0f), 15,
-             Fade(PAINEL_TEXTO_SUAVE, abertura));
+    texto_desenhar("MÃOS DO PÔQUER", (int)(painel.x + 22.0f), (int)(painel.y + 18.0f), 30, Fade(PAINEL_OURO_VIVO, abertura));
+    texto_desenhar("Da mais forte para a mais fraca", (int)(painel.x + 22.0f), (int)(painel.y + 54.0f), 15,
+                   Fade(PAINEL_TEXTO_SUAVE, abertura));
     DrawLineEx((Vector2){ painel.x + 22.0f, painel.y + 80.0f },
                (Vector2){ painel.x + painel.width - 22.0f, painel.y + 80.0f }, 1.0f, Fade(PAINEL_OURO, 0.6f * abertura));
 
@@ -3204,12 +3210,12 @@ static void desenhar_lista_de_maos(float abertura)
                                                (0.35f + 0.55f * brilho_das_maos[i]) * abertura));
 
         snprintf(numero, sizeof numero, "%d", i + 1);
-        DrawText(numero, (int)(linha.x + 14.0f), (int)(linha.y + 16.0f), 20, Fade(PAINEL_OURO, abertura));
-        DrawText(mao->nome, (int)(linha.x + 44.0f), (int)(linha.y + 8.0f), 20, Fade(PAINEL_TEXTO, abertura));
-        DrawText(mao->resumo, (int)(linha.x + 44.0f), (int)(linha.y + 32.0f), 14, Fade(PAINEL_TEXTO_SUAVE, abertura));
+        texto_desenhar(numero, (int)(linha.x + 14.0f), (int)(linha.y + 16.0f), 20, Fade(PAINEL_OURO, abertura));
+        texto_desenhar(mao->nome, (int)(linha.x + 44.0f), (int)(linha.y + 8.0f), 20, Fade(PAINEL_TEXTO, abertura));
+        texto_desenhar(mao->resumo, (int)(linha.x + 44.0f), (int)(linha.y + 32.0f), 14, Fade(PAINEL_TEXTO_SUAVE, abertura));
 
         if (linha_da_mao_do_jogador(i))
-            desenhar_etiqueta_da_sua_mao(linha.x + 56.0f + (float)MeasureText(mao->nome, 20), linha.y + 8.0f, abertura);
+            desenhar_etiqueta_da_sua_mao(linha.x + 56.0f + (float)texto_medir(mao->nome, 20), linha.y + 8.0f, abertura);
 
         for (int c = 0; c < 5; c++) {
             Rectangle carta = { cartas_x + (float)c * 29.0f, linha.y + 4.0f, 26.0f, 44.0f };
@@ -3222,8 +3228,8 @@ static void desenhar_lista_de_maos(float abertura)
         registrar_botao(linha, BOTAO_MAO_DA_CARTILHA + i);
     }
 
-    DrawText("1 a 9 ou setas escolhem    M ou ESC fecha", (int)(painel.x + 22.0f),
-             (int)(painel.y + painel.height - 32.0f), 15, Fade(PAINEL_TEXTO_SUAVE, abertura));
+    texto_desenhar("1 a 9 ou setas escolhem    M ou ESC fecha", (int)(painel.x + 22.0f),
+                   (int)(painel.y + painel.height - 32.0f), 15, Fade(PAINEL_TEXTO_SUAVE, abertura));
 }
 
 /** Painel da direita: o exemplo grande da mão destacada, o que ela é, o desempate e a chance. */
@@ -3255,11 +3261,11 @@ static void desenhar_detalhe_da_mao(float abertura)
         snprintf(posicao, sizeof posicao, "%dª MAIS FORTE", mao_destacada + 1);
 
     painel_desenhar(painel, abertura);
-    DrawText(posicao, (int)x, (int)(painel.y + 24.0f), 15, Fade(PAINEL_TEXTO_SUAVE, conteudo));
-    DrawText(mao->nome, (int)x, (int)(painel.y + 44.0f), 32, Fade(PAINEL_OURO_VIVO, conteudo));
+    texto_desenhar(posicao, (int)x, (int)(painel.y + 24.0f), 15, Fade(PAINEL_TEXTO_SUAVE, conteudo));
+    texto_desenhar(mao->nome, (int)x, (int)(painel.y + 44.0f), 32, Fade(PAINEL_OURO_VIVO, conteudo));
 
     if (linha_da_mao_do_jogador(mao_destacada))
-        desenhar_etiqueta_da_sua_mao(x + (float)MeasureText(mao->nome, 32) + 14.0f, painel.y + 52.0f, conteudo);
+        desenhar_etiqueta_da_sua_mao(x + (float)texto_medir(mao->nome, 32) + 14.0f, painel.y + 52.0f, conteudo);
 
     texto_a_direita("CHANCE COM 7 CARTAS", x + largura, painel.y + 24.0f, 15, Fade(PAINEL_TEXTO_SUAVE, conteudo));
     texto_a_direita(mao->chance, x + largura, painel.y + 46.0f, 30, Fade(PAINEL_TEXTO, conteudo));
@@ -3287,7 +3293,7 @@ static void desenhar_detalhe_da_mao(float abertura)
     y += 10.0f;
     DrawLineEx((Vector2){ x, y }, (Vector2){ x + largura, y }, 1.0f, Fade(PAINEL_OURO, 0.5f * conteudo));
     y += 14.0f;
-    DrawText("DESEMPATE", (int)x, (int)y, 15, Fade(PAINEL_TEXTO_SUAVE, conteudo));
+    texto_desenhar("DESEMPATE", (int)x, (int)y, 15, Fade(PAINEL_TEXTO_SUAVE, conteudo));
     y += 22.0f;
     painel_texto_quebrado(mao->desempate, (Rectangle){ x, y, largura, 60.0f }, 17, Fade(PAINEL_TEXTO, conteudo));
 
@@ -3417,9 +3423,9 @@ void interface_mesa_desenhar(const Partida *partida, PokerChips aposta_escolhida
             break;
 
         case PARTIDA_VEZ_DO_ADVERSARIO:
-            DrawText("VEZ DO ADVERSÁRIO...",
-                     (int)(BOTOES_DA_MESA_DIREITA - (float)MeasureText("VEZ DO ADVERSÁRIO...", 22)),
-                     (int)BOTOES_DA_MESA_Y + 14, 22, PAINEL_OURO);
+            texto_desenhar("VEZ DO ADVERSÁRIO...",
+                           (int)(BOTOES_DA_MESA_DIREITA - (float)texto_medir("VEZ DO ADVERSÁRIO...", 22)),
+                           (int)BOTOES_DA_MESA_Y + 14, 22, PAINEL_OURO);
             break;
 
         case PARTIDA_MAO_ENCERRADA:
@@ -3449,7 +3455,7 @@ void interface_mesa_desenhar(const Partida *partida, PokerChips aposta_escolhida
     /* No canto de baixo à esquerda: o último acontecimento e a suspeita. Com um aviso
      * aberto, a linha espera: na roleta, ela contaria o resultado antes de o tambor parar. */
     if (eventos_registrados > 0 && aviso_aberto == AVISO_NENHUM)
-        DrawText(registro_de_eventos[eventos_registrados - 1], 32, 608, 16, COR_TEXTO_SUAVE);
+        texto_desenhar(registro_de_eventos[eventos_registrados - 1], 32, 608, 16, COR_TEXTO_SUAVE);
 
     if (situacao_mostrada != PARTIDA_ROLETA)
         desenhar_suspeita_na_mesa(partida);

@@ -1,4 +1,5 @@
 #include "ui/painel.h"
+#include "ui/texto.h"
 
 #include <math.h>
 #include <string.h>
@@ -150,7 +151,7 @@ static void icone_as(float cx, float cy, float s, Color cor)
         tamanho = 8;
 
     contorno_de_carta(carta, cor);
-    DrawText("A", (int)(carta.x + 0.08f * s), (int)(carta.y + 0.05f * s), tamanho, cor);
+    texto_desenhar("A", (int)(carta.x + 0.08f * s), (int)(carta.y + 0.05f * s), tamanho, cor);
     espadas(cx + 0.04f * s, cy + 0.10f * s, 0.30f * s, cor);
 }
 
@@ -194,7 +195,7 @@ static void icone_aviso(float cx, float cy, float s, Color cor)
     DrawLineEx(cima, esquerda, 3.0f, cor);
     DrawLineEx(esquerda, direita, 3.0f, cor);
     DrawLineEx(direita, cima, 3.0f, cor);
-    DrawText("!", (int)(cx - (float)MeasureText("!", tamanho) / 2.0f), (int)(cy - 0.14f * s), tamanho, cor);
+    texto_desenhar("!", (int)(cx - (float)texto_medir("!", tamanho) / 2.0f), (int)(cy - 0.14f * s), tamanho, cor);
 }
 
 static void icone_ficha(float cx, float cy, float s, Color cor)
@@ -297,7 +298,7 @@ void painel_barra(Rectangle area, float fracao, int segmentos, Color cor)
 /** Desenha uma linha pronta e devolve a altura que ela ocupou. */
 static int escrever_linha(const char *linha, Rectangle area, int y, int tamanho, Color cor)
 {
-    DrawText(linha, (int)area.x, y, tamanho, cor);
+    texto_desenhar(linha, (int)area.x, y, tamanho, cor);
     return tamanho + tamanho / 3;
 }
 
@@ -336,7 +337,7 @@ int painel_texto_quebrado(const char *texto, Rectangle area, int tamanho, Color 
         tamanho_tentativa += n;
         tentativa[tamanho_tentativa] = '\0';
 
-        if (usado > 0 && MeasureText(tentativa, tamanho) > (int)area.width) {
+        if (usado > 0 && texto_medir(tentativa, tamanho) > (int)area.width) {
             y += escrever_linha(linha, area, y, tamanho, cor);
             memcpy(linha, inicio, n);
             usado = n;
@@ -380,7 +381,7 @@ void painel_botao(Rectangle area, const char *rotulo, int tamanho, bool principa
 {
     Color fundo = principal ? PAINEL_VERMELHO : PAINEL_FUNDO;
     Color borda = ativo ? PAINEL_OURO : PAINEL_TEXTO_SUAVE;
-    int largura = MeasureText(rotulo, tamanho);
+    int largura = texto_medir_negrito(rotulo, tamanho);
 
     if (!ativo)
         fundo = (Color){ 30, 27, 26, 255 };
@@ -389,9 +390,9 @@ void painel_botao(Rectangle area, const char *rotulo, int tamanho, bool principa
 
     DrawRectangleRec(area, fundo);
     DrawRectangleLinesEx(area, sobre && ativo ? 2.0f : 1.5f, sobre && ativo ? PAINEL_OURO_VIVO : borda);
-    DrawText(rotulo, (int)(area.x + (area.width - (float)largura) / 2.0f),
-             (int)(area.y + (area.height - (float)tamanho) / 2.0f), tamanho,
-             ativo ? PAINEL_TEXTO : PAINEL_TEXTO_SUAVE);
+    texto_desenhar_negrito(rotulo, (int)(area.x + (area.width - (float)largura) / 2.0f),
+                           (int)(area.y + (area.height - (float)tamanho) / 2.0f), tamanho,
+                           ativo ? PAINEL_TEXTO : PAINEL_TEXTO_SUAVE);
 }
 
 void painel_papel(Rectangle area, const char *texto, int tamanho)
