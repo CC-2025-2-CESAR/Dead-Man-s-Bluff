@@ -62,8 +62,8 @@ static const TutorialPasso PASSOS[] = {
         .tarefa = TUTORIAL_LER,
         .destaque = DESTAQUE_POTE,
         .titulo = "O POTE",
-        .texto = "O que os dois apostam vem para cá, e quem ganha a mão leva tudo. Cada mão já começa com uma "
-                 "aposta obrigatória, o blind, que sobe com o tempo."
+        .texto = "O que cada um aposta fica na frente dele e vem para o pote no fim da rodada. Quem ganha a mão "
+                 "leva tudo. Cada mão já começa com uma aposta obrigatória, o blind, que sobe com o tempo."
     },
     {
         .tarefa = TUTORIAL_PASSAR_OU_PAGAR,
@@ -77,7 +77,7 @@ static const TutorialPasso PASSOS[] = {
         .destaque = DESTAQUE_CARTAS_DA_MESA,
         .titulo = "O FLOP",
         .texto = "Abriram as três primeiras cartas. O valete da mesa faz par com o seu: você tem um par de "
-                 "valetes. SUA MÃO ORDENADA junta as suas cartas com as da mesa, da maior para a menor."
+                 "valetes. MELHOR MÃO ATUAL mostra as suas cinco melhores cartas e o nome da mão."
     },
     {
         .tarefa = TUTORIAL_VER_CARTILHA,
@@ -92,8 +92,8 @@ static const TutorialPasso PASSOS[] = {
         .tarefa = TUTORIAL_APOSTAR,
         .destaque = DESTAQUE_TAREFA,
         .titulo = "SUA VEZ DE APOSTAR",
-        .texto = "Ele passou: ninguém apostou nesta rodada. Escolha o valor com - e + e clique em APOSTAR, ou "
-                 "aperte R. Para seguir na mão, ele vai ter que igualar. ALL-IN apostaria tudo de uma vez.",
+        .texto = "Ele passou: ninguém apostou nesta rodada. Escolha o valor na barra, ou com - e +, e clique em "
+                 "APOSTAR, ou aperte R. Para seguir na mão, ele vai ter que igualar. ALL-IN apostaria tudo.",
         .aposta_maxima = 200
     },
     {

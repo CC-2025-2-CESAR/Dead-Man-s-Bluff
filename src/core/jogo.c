@@ -298,6 +298,9 @@ static bool atualizar_partida(Mesa *mesa, const EntradaMesa *entrada, double tem
             if (partida->situacao != PARTIDA_VEZ_DO_JOGADOR)
                 break;
 
+            if (entrada->definir_aposta)
+                mesa->aposta = entrada->aposta_definida;
+
             mesa->aposta = partida_ajustar_aposta(partida, mesa->aposta, fichas_do_ajuste(partida, entrada));
 
             if (entrada->comando != COMANDO_NENHUM &&
@@ -422,6 +425,9 @@ static bool atualizar_tutorial(const EntradaMesa *entrada, double tempo)
         mesa_do_tutorial.espera_do_adversario = 0.0;
         return tutorial_agir_adversario(&tutorial, partida) == POKER_OK;
     }
+
+    if (entrada->definir_aposta)
+        mesa_do_tutorial.aposta = entrada->aposta_definida;
 
     mesa_do_tutorial.aposta = tutorial_ajustar_aposta(&tutorial, partida, mesa_do_tutorial.aposta,
                                                       fichas_do_ajuste(partida, entrada));
