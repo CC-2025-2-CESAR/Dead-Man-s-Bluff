@@ -27,6 +27,12 @@ static const char *singular(int valor)
     return valor_valido(valor) ? VALOR_NO_SINGULAR[valor - 2] : "?";
 }
 
+/** A vogal do artigo e do adjetivo do valor: só a Dama é feminina. */
+static const char *genero(int valor)
+{
+    return valor == 12 ? "a" : "o";
+}
+
 static const char *plural(int valor)
 {
     return valor_valido(valor) ? VALOR_NO_PLURAL[valor - 2] : "?";
@@ -88,10 +94,10 @@ void resultado_nome_da_combinacao(const PokerHandValue *valor, char *saida, size
             snprintf(saida, tamanho, "Trinca de %s", plural(t[0]));
             break;
         case POKER_STRAIGHT:
-            snprintf(saida, tamanho, "Sequência até o %s", singular(t[0]));
+            snprintf(saida, tamanho, "Sequência até %s %s", genero(t[0]), singular(t[0]));
             break;
         case POKER_FLUSH:
-            snprintf(saida, tamanho, "Flush (%s alto)", singular(t[0]));
+            snprintf(saida, tamanho, "Flush (%s alt%s)", singular(t[0]), genero(t[0]));
             break;
         case POKER_FULL_HOUSE:
             snprintf(saida, tamanho, "Full house: %s e %s", plural(t[0]), plural(t[1]));
@@ -103,7 +109,7 @@ void resultado_nome_da_combinacao(const PokerHandValue *valor, char *saida, size
             if (t[0] == 14)
                 snprintf(saida, tamanho, "Royal flush");
             else
-                snprintf(saida, tamanho, "Straight flush até o %s", singular(t[0]));
+                snprintf(saida, tamanho, "Straight flush até %s %s", genero(t[0]), singular(t[0]));
             break;
         default:
             snprintf(saida, tamanho, "?");

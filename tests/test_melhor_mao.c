@@ -216,6 +216,9 @@ static void test_nomes_das_combinacoes(void)
     PokerHandValue trinca = avaliar(carta(11, 0), carta(11, 1), carta(11, 2), carta(7, 3), carta(2, 0));
     PokerHandValue roda = avaliar(carta(14, 0), carta(2, 1), carta(3, 2), carta(4, 3), carta(5, 0));
     PokerHandValue flush = avaliar(carta(14, 1), carta(9, 1), carta(7, 1), carta(4, 1), carta(2, 1));
+    PokerHandValue ate_a_dama = avaliar(carta(12, 0), carta(11, 1), carta(10, 2), carta(9, 3), carta(8, 0));
+    PokerHandValue flush_da_dama = avaliar(carta(12, 1), carta(9, 1), carta(7, 1), carta(4, 1), carta(2, 1));
+    PokerHandValue sf_da_dama = avaliar(carta(12, 2), carta(11, 2), carta(10, 2), carta(9, 2), carta(8, 2));
     PokerHandValue full = avaliar(carta(13, 0), carta(13, 1), carta(13, 2), carta(12, 3), carta(12, 0));
     PokerHandValue quadra = avaliar(carta(7, 0), carta(7, 1), carta(7, 2), carta(7, 3), carta(2, 0));
     PokerHandValue sf = avaliar(carta(9, 2), carta(8, 2), carta(7, 2), carta(6, 2), carta(5, 2));
@@ -232,6 +235,11 @@ static void test_nomes_das_combinacoes(void)
     conferir_nome(sf, "Straight flush até o Nove");
     conferir_nome(royal, "Royal flush");
     conferir_nome(alta, "Carta alta (Ás)");
+
+    /* A Dama é a única carta feminina. */
+    conferir_nome(ate_a_dama, "Sequência até a Dama");
+    conferir_nome(flush_da_dama, "Flush (Dama alta)");
+    conferir_nome(sf_da_dama, "Straight flush até a Dama");
 }
 
 static void test_motivos_da_vitoria(void)

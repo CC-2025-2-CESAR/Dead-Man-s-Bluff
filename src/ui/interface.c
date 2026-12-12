@@ -1739,7 +1739,7 @@ void interface_mesa_registrar_evento(const EventoJogo *evento)
 
         case EVENTO_POTE_PAGO:
             snprintf(linha, sizeof linha, "Pote de %lld: %s",
-                     (long long)evento->pote.pote,
+                     (long long)(evento->pote.pote - evento->pote.devolucao[0] - evento->pote.devolucao[1]),
                      evento->pote.vencedores == 1u ? "você ganhou"
                      : evento->pote.vencedores == 2u ? "o adversário ganhou"
                      : "empate");
@@ -1770,7 +1770,7 @@ void interface_mesa_registrar_evento(const EventoJogo *evento)
                 snprintf(linha, sizeof linha, "Roleta russa (%s): BANG! Você morreu",
                          evento->roleta.por_falencia ? "falência" : "trapaça descoberta");
             } else {
-                snprintf(linha, sizeof linha, "Roleta russa (%s): click, você sobreviveu (agora %d balas)",
+                snprintf(linha, sizeof linha, "Roleta (%s): click, você sobreviveu (agora %d balas)",
                          evento->roleta.por_falencia ? "falência" : "trapaça descoberta",
                          evento->roleta.balas_depois);
             }
@@ -3222,11 +3222,11 @@ static void desenhar_resultado_do_showdown(const Partida *partida)
         return;
 
     if (resultado->winners == 1u)
-        snprintf(titulo, sizeof titulo, "VOCÊ VENCEU O POTE DE %lld", (long long)resultado->pot);
+        snprintf(titulo, sizeof titulo, "VOCÊ VENCEU O POTE DE %lld", (long long)resultado->contested);
     else if (resultado->winners == 2u)
-        snprintf(titulo, sizeof titulo, "O ADVERSÁRIO VENCEU O POTE DE %lld", (long long)resultado->pot);
+        snprintf(titulo, sizeof titulo, "O ADVERSÁRIO VENCEU O POTE DE %lld", (long long)resultado->contested);
     else
-        snprintf(titulo, sizeof titulo, "EMPATE: POTE DE %lld DIVIDIDO", (long long)resultado->pot);
+        snprintf(titulo, sizeof titulo, "EMPATE: POTE DE %lld DIVIDIDO", (long long)resultado->contested);
 
     resultado_nome_da_combinacao(&resultado->value[TORNEIO_ASSENTO_JOGADOR], sua, sizeof sua);
     resultado_nome_da_combinacao(&resultado->value[TORNEIO_ASSENTO_ADVERSARIO], dele, sizeof dele);
