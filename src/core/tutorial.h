@@ -31,6 +31,7 @@ typedef enum {
  *
  * DESTAQUE_NENHUM: tudo escurece; o passo é só a caixa.
  * DESTAQUE_MESA: nada escurece.
+ * DESTAQUE_POTE: o pote e o que cada um já apostou.
  * DESTAQUE_TAREFA: o botão que cumpre a tarefa do passo.
  */
 typedef enum {
