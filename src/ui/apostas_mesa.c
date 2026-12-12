@@ -1,4 +1,5 @@
 #include "ui/apostas_mesa.h"
+#include "ui/animacoes.h"
 #include "ui/painel.h"
 #include "ui/texto.h"
 
@@ -89,6 +90,11 @@ static void encerrar_coleta(void)
 /** Leva as fichas da frente para o centro ou para o vencedor. Sem fichas na frente, não há o que levar. */
 static void iniciar_coleta(TipoDeColeta tipo, int vencedor, PokerChips pote_total)
 {
+    /* Num all-in, as ruas que faltam e o pagamento chegam no mesmo quadro, sem aposta nova: as
+     * fichas que saíram com a primeira seguem para o centro enquanto as cartas abrem. */
+    if (soma(frente) <= 0 && animacoes_ativas())
+        return;
+
     encerrar_coleta();
 
     if (soma(frente) <= 0)
@@ -124,6 +130,11 @@ void apostas_mesa_registrar_evento(const EventoJogo *evento)
             break;
 
         case EVENTO_BOARD_REVELADO:
+            /* Num all-in desigual, só a parte que o outro cobriu vai ao pote; o resto já voltou ao dono. */
+            if (frente[0] > frente[1])
+                frente[0] = frente[1];
+            else
+                frente[1] = frente[0];
             iniciar_coleta(COLETA_PARA_O_CENTRO, -1, 0);
             break;
 

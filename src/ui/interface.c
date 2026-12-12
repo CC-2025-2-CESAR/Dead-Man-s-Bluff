@@ -3878,14 +3878,20 @@ void interface_mesa_desenhar(const Partida *partida, PokerChips aposta_escolhida
                                partida->situacao == PARTIDA_JOGADOR_FALIDO ||
                                partida->situacao == PARTIDA_ROLETA;
     bool showdown_antes_do_resultado = terminou && mao->resultado.showdown && resultado_cobre_mesa;
+    /* Num all-in antes do river, a partida fecha a mão na hora, e as cartas que faltam ainda vão
+     * abrir na mesa. Até a última virar, nada na tela pode contar quem ganhou. */
+    bool cartas_por_abrir = terminou && mao->resultado.showdown && animacoes_ativas();
     /* Com o aviso da roleta aberto, o rodapé da mesa fica como no painel de espera: os botões e a
      * suspeita da situação nova contariam o resultado antes de o tambor parar. */
     PartidaSituacao situacao_mostrada = aviso_aberto == AVISO_ROLETA ? PARTIDA_ROLETA : partida->situacao;
+    PokerChips pote;
+    PokerChips fichas_jogador;
+    PokerChips fichas_adversario;
 
     if (showdown_antes_do_resultado && !animacoes_ativas() && inicio_da_revelacao < 0.0)
         inicio_da_revelacao = GetTime();
-    revelacao_em_andamento = showdown_antes_do_resultado &&
-                             (animacoes_ativas() || GetTime() - inicio_da_revelacao < 1.5);
+    revelacao_em_andamento = cartas_por_abrir ||
+                             (showdown_antes_do_resultado && GetTime() - inicio_da_revelacao < 1.5);
 
     registrar_disponibilidade(partida);
     atualizar_guia(partida);
@@ -3957,11 +3963,22 @@ void interface_mesa_desenhar(const Partida *partida, PokerChips aposta_escolhida
 
     cartas_do_adversario_visiveis = adversario_recebeu_cartas && mao->situacao != MAO_VAZIA &&
                                     !adversario_mostra_as_cartas(mao);
-    desenhar_contador(AREA_DO_POTE, "POTE", apostas_mesa_pote_do_centro(partida));
-    desenhar_contador(AREA_DAS_FICHAS_DO_JOGADOR, "FICHAS",
-                      terminou ? partida->torneio.fichas_jogador : mesa->player[TORNEIO_ASSENTO_JOGADOR].chips);
-    desenhar_contador(AREA_DAS_FICHAS_DO_ADVERSARIO, "FICHAS",
-                      terminou ? partida->torneio.fichas_adversario : mesa->player[TORNEIO_ASSENTO_ADVERSARIO].chips);
+
+    pote = apostas_mesa_pote_do_centro(partida);
+    fichas_jogador = terminou ? partida->torneio.fichas_jogador : mesa->player[TORNEIO_ASSENTO_JOGADOR].chips;
+    fichas_adversario = terminou ? partida->torneio.fichas_adversario : mesa->player[TORNEIO_ASSENTO_ADVERSARIO].chips;
+
+    if (cartas_por_abrir) {
+        /* O motor já pagou o pote: aqui ele continua no centro, e o prêmio fica fora das fichas. */
+        pote = mao->resultado.contested - apostas_mesa_na_frente();
+        fichas_jogador = mesa->player[TORNEIO_ASSENTO_JOGADOR].chips - mao->resultado.award[TORNEIO_ASSENTO_JOGADOR];
+        fichas_adversario = mesa->player[TORNEIO_ASSENTO_ADVERSARIO].chips -
+                            mao->resultado.award[TORNEIO_ASSENTO_ADVERSARIO];
+    }
+
+    desenhar_contador(AREA_DO_POTE, "POTE", pote);
+    desenhar_contador(AREA_DAS_FICHAS_DO_JOGADOR, "FICHAS", fichas_jogador);
+    desenhar_contador(AREA_DAS_FICHAS_DO_ADVERSARIO, "FICHAS", fichas_adversario);
     apostas_mesa_desenhar(partida, AREA_DAS_FICHAS_DO_JOGADOR, AREA_DAS_FICHAS_DO_ADVERSARIO, AREA_DO_POTE);
 
     desenhar_cartas_da_mesa(partida);
@@ -3982,7 +3999,7 @@ void interface_mesa_desenhar(const Partida *partida, PokerChips aposta_escolhida
             break;
 
         case PARTIDA_MAO_ENCERRADA:
-            if (guia == NULL)
+            if (guia == NULL && !revelacao_em_andamento)
                 botao_unico_da_mesa("PRÓXIMA MÃO", BOTAO_CONTINUAR);
             break;
 
@@ -3998,7 +4015,8 @@ void interface_mesa_desenhar(const Partida *partida, PokerChips aposta_escolhida
             break;
 
         case PARTIDA_CAMPEAO:
-            botao_unico_da_mesa("CAMPEÃO! JOGAR DE NOVO", BOTAO_CONTINUAR);
+            if (!revelacao_em_andamento)
+                botao_unico_da_mesa("CAMPEÃO! JOGAR DE NOVO", BOTAO_CONTINUAR);
             break;
 
         case PARTIDA_ROLETA:
@@ -4006,19 +4024,22 @@ void interface_mesa_desenhar(const Partida *partida, PokerChips aposta_escolhida
             break;
     }
 
-    /* No canto de baixo à esquerda: o último acontecimento e a suspeita. Com um aviso
-     * aberto, a linha espera: na roleta, ela contaria o resultado antes de o tambor parar. */
-    if (eventos_registrados > 0 && aviso_aberto == AVISO_NENHUM)
+    /* No canto de baixo à esquerda: o último acontecimento e a suspeita. Com um aviso aberto
+     * ou uma carta ainda por abrir, a linha espera: ela contaria o resultado da roleta antes
+     * de o tambor parar, e a carta ou quem ganhou antes de a mesa mostrar. */
+    if (eventos_registrados > 0 && aviso_aberto == AVISO_NENHUM && !animacoes_ativas())
         texto_desenhar(registro_de_eventos[eventos_registrados - 1], 32, 608, 16, COR_TEXTO_SUAVE);
 
-    if (situacao_mostrada != PARTIDA_ROLETA)
+    /* Na falência, a suspeita só sai com a mesa: sumir na revelação contaria a derrota. */
+    if (situacao_mostrada != PARTIDA_ROLETA || revelacao_em_andamento)
         desenhar_suspeita_na_mesa(partida);
 
     escurecer_em_volta_do_passo(partida);
 
     /* A cartilha das mãos e a volta ao menu ficam sozinhas no alto da tela. A cartilha
      * não abre na revelação do showdown que decide o confronto: ela dura 1,5 s no
-     * relógio e passaria escondida atrás da cartilha. */
+     * relógio e passaria escondida atrás da cartilha. Enquanto as cartas de um all-in
+     * abrem, vale para toda mão: apagar só na que decide contaria quem ganhou. */
     if (tela_de_trapacas == TRAPACAS_FECHADAS) {
         botao_da_mesa((Rectangle){ 1048.0f, 20.0f, 100.0f, 34.0f }, "MÃOS", false, !revelacao_em_andamento,
                       BOTAO_CARTILHA);
@@ -4029,7 +4050,14 @@ void interface_mesa_desenhar(const Partida *partida, PokerChips aposta_escolhida
         desenhar_roleta(partida);
 
     desenhar_trapacas(partida);
-    desenhar_recado();
+
+    /* O recado do suborno diz se a carta comprada veio. Num all-in ele não aparece: com as cartas
+     * fechadas, contaria antes da hora, e depois da última a linha do canto diz o mesmo. */
+    if (cartas_por_abrir)
+        inicio_do_recado = -100.0;
+    else
+        desenhar_recado();
+
     desenhar_carta_ampliada();
     desenhar_aviso(partida);
     desenhar_guia(partida);
