@@ -3,8 +3,8 @@ CPPFLAGS += -Isrc/poker
 CFLAGS = -std=c11 -Wall -Wextra -Wpedantic -Werror
 POKER_SRC = src/poker/poker.c src/poker/apostas.c
 POKER_HEADERS = src/poker/poker.h src/poker/apostas.h
-JOGO_SRC = src/main.c src/core/jogo.c src/ui/interface.c src/ui/animacoes.c src/ui/audio.c src/ui/cartas.c src/ui/painel.c $(CONFIGURACOES_SRC) $(SALVAMENTO_SRC) $(PARTIDA_SRC) $(MAO_IA_SRC) $(MAO_SRC) $(AI_SRC) $(TORNEIO_SRC) $(DECK_SRC) $(POKER_SRC)
-JOGO_HEADERS = src/core/jogo.h src/ui/interface.h src/ui/animacoes.h src/ui/audio.h src/ui/cartas.h src/ui/painel.h $(CONFIGURACOES_HEADERS) $(SALVAMENTO_HEADERS) $(PARTIDA_HEADERS) $(MAO_IA_HEADERS) $(MAO_HEADERS) $(AI_HEADERS) $(TORNEIO_HEADERS) $(DECK_HEADERS) $(POKER_HEADERS)
+JOGO_SRC = src/main.c src/core/jogo.c src/ui/interface.c src/ui/animacoes.c src/ui/audio.c src/ui/cartas.c src/ui/painel.c src/ui/texto.c $(CONFIGURACOES_SRC) $(SALVAMENTO_SRC) $(PARTIDA_SRC) $(MAO_IA_SRC) $(MAO_SRC) $(AI_SRC) $(TORNEIO_SRC) $(DECK_SRC) $(POKER_SRC)
+JOGO_HEADERS = src/core/jogo.h src/ui/interface.h src/ui/animacoes.h src/ui/audio.h src/ui/cartas.h src/ui/painel.h src/ui/texto.h $(CONFIGURACOES_HEADERS) $(SALVAMENTO_HEADERS) $(PARTIDA_HEADERS) $(MAO_IA_HEADERS) $(MAO_HEADERS) $(AI_HEADERS) $(TORNEIO_HEADERS) $(DECK_HEADERS) $(POKER_HEADERS)
 TORNEIO_SRC = src/core/torneio.c
 TORNEIO_HEADERS = src/core/torneio.h
 CONFIGURACOES_SRC = src/core/configuracoes.c
@@ -55,6 +55,9 @@ build/test_configuracoes: tests/test_configuracoes.c $(CONFIGURACOES_SRC) $(CONF
 build/test_audio: tests/test_audio.c src/ui/audio.c src/ui/audio.h $(CONFIGURACOES_HEADERS) tests/mocks/raylib.h | build
 	$(CC) $(CPPFLAGS) -Itests/mocks -Isrc $(CFLAGS) $(LDFLAGS) tests/test_audio.c src/ui/audio.c $(LDLIBS) -lm -o $@
 
+build/test_texto: tests/test_texto.c src/ui/texto.c src/ui/texto.h tests/mocks/raylib.h | build
+	$(CC) $(CPPFLAGS) -Itests/mocks -Isrc $(CFLAGS) $(LDFLAGS) tests/test_texto.c src/ui/texto.c $(LDLIBS) -lm -o $@
+
 build/test_lista_cartas: tests/test_lista_cartas.c $(LISTA_CARTAS_SRC) $(LISTA_CARTAS_HEADERS) $(DECK_SRC) $(DECK_HEADERS) $(POKER_SRC) $(POKER_HEADERS) | build
 	$(CC) $(CPPFLAGS) -Isrc $(CFLAGS) $(LDFLAGS) tests/test_lista_cartas.c $(LISTA_CARTAS_SRC) $(DECK_SRC) $(POKER_SRC) $(LDLIBS) -o $@
 
@@ -64,7 +67,7 @@ build/test_mao: tests/test_mao.c $(MAO_SRC) $(MAO_HEADERS) $(TORNEIO_SRC) $(TORN
 build/test_eventos: tests/test_eventos.c $(MAO_SRC) $(MAO_HEADERS) $(TORNEIO_SRC) $(TORNEIO_HEADERS) $(DECK_SRC) $(DECK_HEADERS) $(POKER_SRC) $(POKER_HEADERS) | build
 	$(CC) $(CPPFLAGS) -Isrc $(CFLAGS) $(LDFLAGS) tests/test_eventos.c $(MAO_SRC) $(TORNEIO_SRC) $(DECK_SRC) $(POKER_SRC) $(LDLIBS) -o $@
 
-test: build/test_poker build/test_torneio build/test_mao build/test_eventos $(DECK_TESTS) build/test_lista_cartas build/test_configuracoes build/test_audio build/test_poker_ai build/test_ai_integration build/test_tabelas_config build/test_ai_match_flow build/test_ai_embriaguez build/test_mao_ia build/test_partida build/test_salvamento build/test_trapacas
+test: build/test_poker build/test_torneio build/test_mao build/test_eventos $(DECK_TESTS) build/test_lista_cartas build/test_configuracoes build/test_audio build/test_texto build/test_poker_ai build/test_ai_integration build/test_tabelas_config build/test_ai_match_flow build/test_ai_embriaguez build/test_mao_ia build/test_partida build/test_salvamento build/test_trapacas
 	./build/test_poker
 	./build/test_torneio
 	./build/test_mao
@@ -75,6 +78,7 @@ test: build/test_poker build/test_torneio build/test_mao build/test_eventos $(DE
 	./build/test_lista_cartas
 	./build/test_configuracoes
 	./build/test_audio
+	./build/test_texto
 	./build/test_poker_ai
 	./build/test_ai_integration
 	./build/test_tabelas_config

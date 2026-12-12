@@ -65,3 +65,7 @@ Todas as ações também podem ser feitas com o **mouse**.
 O progresso é salvo automaticamente. Em **Configurações**, é possível alterar a resolução e os volumes Geral, SFX e Música de 0 a 100.
 
 Para executar os testes automatizados: `make test` (ou `mingw32-make test CC=gcc` no Windows).
+
+## Créditos
+
+O texto do jogo usa a fonte [Lato](https://github.com/google/fonts/tree/main/ofl/lato), de Łukasz Dziedzic, sob a SIL Open Font License 1.1. A licença acompanha os arquivos em `assets/fonts/`.
