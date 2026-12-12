@@ -30,19 +30,24 @@ typedef enum {
 } MaoSituacao;
 
 /**
- * O que uma trapaça pode ter pedido para a mão que vai começar.
+ * O que uma trapaça ou o tutorial pode ter pedido para a mão que vai começar.
  *
  * reservar_carta e carta_reservada: tira a carta do baralho antes de
  * embaralhar, para ela ficar com o jogador (a carta da manga) e o baralho
  * continuar sem cartas repetidas.
  * dar_carta_ao_jogador e carta_para_o_jogador: a carta sai do baralho e
  * ocupa o lugar da primeira carta do jogador, que volta ao baralho.
+ * cartas_no_topo e quantidade_no_topo: cartas que vão para o topo do baralho
+ * já embaralhado, na ordem em que saem. É como o tutorial prepara a mão dele;
+ * NULL e 0 deixam o baralho como saiu. O vetor só é lido durante a chamada.
  */
 typedef struct {
     bool reservar_carta;
     PokerCard carta_reservada;
     bool dar_carta_ao_jogador;
     PokerCard carta_para_o_jogador;
+    const PokerCard *cartas_no_topo;
+    size_t quantidade_no_topo;
 } MaoAjustes;
 
 /**
@@ -140,10 +145,10 @@ bool mao_iniciar_com_eventos(
 );
 
 /**
- * Faz o mesmo que mao_iniciar_com_eventos, depois de aplicar os ajustes que
- * as trapaças pediram: tirar uma carta do baralho antes de embaralhar e dar
- * uma carta específica ao jogador. As cartas e os eventos já saem com os
- * ajustes aplicados. Se a carta para o jogador não estiver no baralho,
+ * Faz o mesmo que mao_iniciar_com_eventos, depois de aplicar os ajustes
+ * pedidos: tirar uma carta do baralho antes de embaralhar, pôr cartas no topo
+ * e dar uma carta específica ao jogador. As cartas e os eventos já saem com
+ * os ajustes aplicados. Se a carta para o jogador não estiver no baralho,
  * Mao.carta_do_jogador fica MAO_AJUSTE_FALHOU e a mão segue sem a troca.
  *
  * @param mao mão a iniciar, zerada ou já usada.
@@ -151,7 +156,8 @@ bool mao_iniciar_com_eventos(
  * @param eventos fila que recebe os eventos, ou NULL para não registrar.
  * @param ajustes ajustes pedidos, ou NULL para nenhum.
  * @return true se a mão começou; false também se a carta reservada for
- * inválida.
+ * inválida, ou se alguma carta do topo for inválida, repetida ou não estiver
+ * no baralho.
  */
 bool mao_iniciar_com_ajustes(
     Mao *mao,

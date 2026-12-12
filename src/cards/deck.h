@@ -62,4 +62,12 @@ bool deck_remove_card(Deck *deck, PokerCard card);
  */
 bool deck_exchange(Deck *deck, PokerCard take, PokerCard put);
 
+/*
+ * Leva as cartas dadas para o topo do baralho, na ordem do vetor: cards[0] e a
+ * proxima a sair. As demais continuam na ordem em que estavam. Retorna false,
+ * sem alterar nada, se alguma carta for invalida, repetida ou nao estiver no
+ * baralho. Usado para preparar a mao guiada do tutorial.
+ */
+bool deck_move_to_top(Deck *deck, const PokerCard *cards, size_t count);
+
 #endif
