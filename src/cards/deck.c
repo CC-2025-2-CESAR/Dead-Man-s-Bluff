@@ -239,3 +239,44 @@ bool deck_exchange(Deck *deck, PokerCard take, PokerCard put)
     no->card = put;
     return true;
 }
+
+bool deck_move_to_top(Deck *deck, const PokerCard *cards, size_t count)
+{
+    if (deck == NULL || (cards == NULL && count > 0) || count > deck->count)
+        return false;
+
+    /* Confere tudo antes de mexer, para uma recusa nao deixar o baralho pela metade. */
+    for (size_t i = 0; i < count; i++) {
+        if (!deck_contains(deck, cards[i]))
+            return false;
+
+        for (size_t j = 0; j < i; j++) {
+            if (cards[j].rank == cards[i].rank && cards[j].suit == cards[i].suit)
+                return false;
+        }
+    }
+
+    /* Da ultima para a primeira: cada no vai para a frente, e cards[0] termina no topo. */
+    for (size_t i = count; i > 0; i--) {
+        CardNode *anterior = NULL;
+        CardNode *atual = deck->head;
+
+        while (atual->card.rank != cards[i - 1].rank || atual->card.suit != cards[i - 1].suit) {
+            anterior = atual;
+            atual = atual->next;
+        }
+
+        if (anterior == NULL)
+            continue;
+
+        anterior->next = atual->next;
+
+        if (atual == deck->tail)
+            deck->tail = anterior;
+
+        atual->next = deck->head;
+        deck->head = atual;
+    }
+
+    return true;
+}

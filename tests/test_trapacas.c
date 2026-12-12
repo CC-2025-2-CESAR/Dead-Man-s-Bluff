@@ -508,6 +508,60 @@ static void test_descoberta_leva_a_roleta_e_a_mao_segue_se_sobreviver(void)
     CHECK(sobreviveu && morreu);
 }
 
+static void test_a_trapaca_combinada_da_o_resultado_pedido(void)
+{
+    static Partida p;
+    static PartidaSalva salva;
+
+    for (unsigned semente = 1; semente <= SEMENTES; semente++) {
+        for (TipoDePedido tipo = PEDIDO_BEBIDA; tipo < PEDIDO_TOTAL; tipo++) {
+            for (int descoberta = 0; descoberta < 2; descoberta++) {
+                PedidoTrapaca pedido;
+                CheatResult resultado;
+                PokerChips fichas;
+                int chance;
+
+                CHECK(partida_iniciar(&p, semente));
+                CHECK(partida_exportar(&p, &salva));
+                pedido = pedir(tipo, 0, carta_livre(&p, 3));
+                fichas = p.mao.mesa.player[TORNEIO_ASSENTO_JOGADOR].chips;
+                chance = partida_chance_de_descoberta(&p, tipo);
+
+                CHECK(partida_combinar_trapaca(&p, tipo, descoberta == 1));
+                CHECK(!partida_exportar(&p, &salva));
+
+                /* Combinar não gasta nada nem muda a chance: só o próximo sorteio. */
+                CHECK(p.situacao == PARTIDA_VEZ_DO_JOGADOR && p.quantidade_no_registro == 0);
+                CHECK(p.mao.mesa.player[TORNEIO_ASSENTO_JOGADOR].chips == fichas);
+                CHECK(partida_chance_de_descoberta(&p, tipo) == chance);
+
+                CHECK(partida_trapacear(&p, pedido, &resultado) == POKER_OK);
+                CHECK(resultado == (descoberta == 1 ? TRAPACA_DESCOBERTA : TRAPACA_SUCESSO));
+                CHECK(p.situacao == (descoberta == 1 ? PARTIDA_ROLETA : PARTIDA_VEZ_DO_JOGADOR));
+                partida_encerrar(&p);
+            }
+        }
+    }
+
+    CHECK(!partida_combinar_trapaca(NULL, PEDIDO_CUMPLICE, false));
+
+    /* Com 100% de chance não há como dar certo: recusa sem mexer em nada. */
+    {
+        uint64_t estado;
+
+        CHECK(partida_iniciar(&p, 1));
+        p.risco.usos_trapaca[PROB_TRAPACA_CUMPLICE] = 50;
+        estado = p.estado_do_risco;
+        CHECK(partida_chance_de_descoberta(&p, PEDIDO_CUMPLICE) == 100);
+        CHECK(!partida_combinar_trapaca(&p, PEDIDO_CUMPLICE, false));
+        CHECK(!partida_combinar_trapaca(&p, PEDIDO_NENHUM, false));
+        CHECK(!partida_combinar_trapaca(&p, PEDIDO_TOTAL, true));
+        CHECK(p.estado_do_risco == estado && !p.registro_perdido);
+        CHECK(partida_combinar_trapaca(&p, PEDIDO_CUMPLICE, true));
+        partida_encerrar(&p);
+    }
+}
+
 static void test_cumplice_cobra_do_stack_e_revela_a_categoria(void)
 {
     static Partida p;
@@ -1448,6 +1502,7 @@ int main(void)
     test_recusa_nao_gasta_sorteio_nem_registra();
     test_bebida_embriaga_por_tres_maos();
     test_descoberta_leva_a_roleta_e_a_mao_segue_se_sobreviver();
+    test_a_trapaca_combinada_da_o_resultado_pedido();
     test_cumplice_cobra_do_stack_e_revela_a_categoria();
     test_marcar_carta_dura_cinco_maos_e_avisa_quando_cai_com_o_adversario();
     test_suborno_ver_mostra_as_cartas_do_adversario();

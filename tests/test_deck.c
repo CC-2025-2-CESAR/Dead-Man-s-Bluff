@@ -223,6 +223,80 @@ static void test_exchange(void)
     deck_free(&deck);
 }
 
+static void test_move_to_top(void)
+{
+    /* Cauda, meio, cabeca e uma vizinha da cabeca, numa ordem que nao e a do baralho. */
+    const PokerCard wanted[4] = {
+        {14, POKER_SPADES}, {7, POKER_HEARTS}, {2, POKER_CLUBS}, {3, POKER_CLUBS}
+    };
+    const PokerCard repeated[2] = {{9, POKER_HEARTS}, {9, POKER_HEARTS}};
+    const PokerCard invalid[2] = {{9, POKER_HEARTS}, {1, POKER_HEARTS}};
+    const PokerCard missing[2] = {{9, POKER_HEARTS}, {10, POKER_DIAMONDS}};
+    Deck deck = {0};
+    PokerCard card;
+    int ids[52];
+    int n = 0;
+
+    assert(deck_create(&deck));
+    assert(deck_move_to_top(&deck, wanted, 4));
+    assert(deck.count == 52);
+
+    while (deck_draw(&deck, &card))
+        ids[n++] = card_id(card);
+
+    assert(n == 52);
+
+    for (int i = 0; i < 4; i++)
+        assert(ids[i] == card_id(wanted[i]));
+
+    /* As outras 48 continuam na ordem de criacao, sem repetir nenhuma das quatro. */
+    for (int i = 5; i < n; i++)
+        assert(ids[i] > ids[i - 1]);
+
+    for (int i = 4; i < n; i++) {
+        for (int j = 0; j < 4; j++)
+            assert(ids[i] != ids[j]);
+    }
+
+    assert(deck.head == NULL && deck.tail == NULL && deck.count == 0);
+
+    /* Recusas nao mudam nada: repetida, invalida, fora do baralho, nulos e cartas demais. */
+    assert(deck_create(&deck));
+    assert(deck_remove_card(&deck, (PokerCard){10, POKER_DIAMONDS}));
+    assert(!deck_move_to_top(&deck, repeated, 2));
+    assert(!deck_move_to_top(&deck, invalid, 2));
+    assert(!deck_move_to_top(&deck, missing, 2));
+    assert(!deck_move_to_top(NULL, wanted, 4));
+    assert(!deck_move_to_top(&deck, NULL, 1));
+    assert(!deck_move_to_top(&deck, wanted, 52));
+    assert(deck.count == 51);
+
+    /* Pedir nenhuma carta vale e tambem nao muda nada. */
+    assert(deck_move_to_top(&deck, NULL, 0));
+    n = 0;
+
+    while (deck_draw(&deck, &card)) {
+        ids[n++] = card_id(card);
+        assert(n == 1 || ids[n - 1] > ids[n - 2]);
+    }
+
+    assert(n == 51);
+
+    /* Depois de mover a cauda, o fim da lista continua certo para quem insere e tira. */
+    assert(deck_create(&deck));
+    assert(deck_move_to_top(&deck, wanted, 1));
+    assert(deck_remove_card(&deck, (PokerCard){13, POKER_SPADES}));
+    assert(deck_contains(&deck, (PokerCard){12, POKER_SPADES}));
+    deck_shuffle(&deck);
+
+    for (int i = 0; i < 51; i++)
+        assert(deck_draw(&deck, &card));
+
+    assert(!deck_draw(&deck, &card));
+    assert(deck.head == NULL && deck.tail == NULL && deck.count == 0);
+    deck_free(&deck);
+}
+
 int main(void)
 {
     srand(12345);
@@ -234,6 +308,7 @@ int main(void)
         test_board_streets();
     test_remove_card();
     test_exchange();
-    puts("OK: 52 cartas unicas, dealer 0/1, streets, queimadas, remocao, troca e validacoes (500 rodadas).");
+    test_move_to_top();
+    puts("OK: 52 cartas unicas, dealer 0/1, streets, queimadas, remocao, troca, topo e validacoes (500 rodadas).");
     return 0;
 }

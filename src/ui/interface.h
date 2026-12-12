@@ -6,6 +6,7 @@
 #include "core/configuracoes.h"
 #include "core/eventos.h"
 #include "core/partida.h"
+#include "core/tutorial.h"
 
 /**
  * Tamanho do desenho, em pixels, que não muda com a resolução da janela. Todas
@@ -20,6 +21,7 @@
 typedef enum {
     MENU_CONTINUAR = 0,
     MENU_NOVO_JOGO,
+    MENU_TUTORIAL,
     MENU_CONFIGURACOES,
     MENU_SAIR,
     MENU_TOTAL
@@ -70,6 +72,7 @@ typedef struct {
  * das trapaças está aberto, os outros campos ficam sem pedido.
  * ajuste_rapido: Shift estava pressionado durante o ajuste; o jogo usa um
  * big blind no lugar de uma ficha.
+ * fechou_cartilha: a cartilha das mãos acabou de fechar, neste quadro.
  */
 typedef struct {
     ComandoJogador comando;
@@ -78,6 +81,7 @@ typedef struct {
     bool voltar;
     PedidoTrapaca pedido;
     bool ajuste_rapido;
+    bool fechou_cartilha;
 } EntradaMesa;
 
 /**
@@ -207,8 +211,26 @@ bool interface_mesa_modal_aberto(void);
  */
 void interface_mesa_registrar_evento(const EventoJogo *evento);
 
-/** Esquece os eventos já recebidos, ao começar uma partida nova. */
+/** Esquece os eventos já recebidos e desliga o guia, ao começar uma partida nova. */
 void interface_mesa_limpar_eventos(void);
+
+/**
+ * Liga o guia do tutorial: a partir do próximo desenho, a mesa mostra a caixa
+ * com o texto do passo, escurece o que ele não usa e contorna o botão que ele
+ * pede. Enquanto o guia está ligado, só o que o passo pede funciona, além de
+ * MÃOS e MENU; os outros botões e as outras trapaças aparecem apagados. A
+ * caixa espera a vez do adversário, as animações e os avisos passarem. Nos
+ * passos de ler, ela tem um botão, e ENTER, ESPAÇO ou o clique nele viram
+ * EntradaMesa.continuar.
+ *
+ * Chame a cada quadro, antes de interface_mesa_desenhar.
+ *
+ * @param passo passo atual (ver core/tutorial.h), ou NULL para desligar. Os
+ * textos dele precisam continuar valendo enquanto o guia está ligado.
+ * @param numero posição do passo, a partir de 1.
+ * @param total quantos passos há.
+ */
+void interface_mesa_guiar(const TutorialPasso *passo, int numero, int total);
 
 /**
  * Desenha a mesa com o estado atual da partida. A interface só lê a partida

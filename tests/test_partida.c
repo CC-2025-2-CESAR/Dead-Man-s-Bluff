@@ -1363,6 +1363,163 @@ static void test_o_chefe_volta_uma_vez_com_a_segunda_vida(void)
     partida_encerrar(&refeita);
 }
 
+static bool mesma_carta(PokerCard a, PokerCard b)
+{
+    return a.rank == b.rank && a.suit == b.suit;
+}
+
+static void test_a_partida_comeca_com_as_cartas_combinadas(void)
+{
+    static const PokerCard CARTAS[] = {
+        {14, POKER_SPADES}, {13, POKER_DIAMONDS}, {11, POKER_SPADES}, {9, POKER_DIAMONDS}
+    };
+    static const PokerCard DA_MANGA[] = {{2, POKER_CLUBS}};
+    static PartidaSalva salva;
+
+    for (unsigned semente = 1; semente <= SEMENTES; semente++) {
+        static Partida partida;
+        static Partida comum;
+        PokerCard (*cartas)[2] = partida.mao.cartas;
+
+        CHECK(partida_iniciar_com_cartas(&partida, semente, CARTAS, 4));
+        CHECK(partida.situacao == PARTIDA_VEZ_DO_JOGADOR);
+        CHECK(mesma_carta(cartas[TORNEIO_ASSENTO_JOGADOR][0], CARTAS[0]));
+        CHECK(mesma_carta(cartas[TORNEIO_ASSENTO_ADVERSARIO][0], CARTAS[1]));
+        CHECK(mesma_carta(cartas[TORNEIO_ASSENTO_JOGADOR][1], CARTAS[2]));
+        CHECK(mesma_carta(cartas[TORNEIO_ASSENTO_ADVERSARIO][1], CARTAS[3]));
+
+        /* A semente não refaz essa mão, então ela não se guarda em momento nenhum. */
+        CHECK(!partida_exportar(&partida, &salva));
+        CHECK(partida_agir_jogador(&partida, DESISTIR) == POKER_OK);
+        CHECK(partida.situacao == PARTIDA_MAO_ENCERRADA);
+        CHECK(!partida_exportar(&partida, &salva));
+
+        /* A seguinte é igual à de uma partida comum com a mesma semente, e se guarda. */
+        CHECK(partida_iniciar(&comum, semente));
+        CHECK(partida_exportar(&comum, &salva));
+        CHECK(partida_agir_jogador(&comum, DESISTIR) == POKER_OK);
+        CHECK(partida_continuar(&partida));
+        CHECK(partida_continuar(&comum));
+
+        for (int assento = 0; assento < 2; assento++) {
+            for (int i = 0; i < 2; i++) {
+                CHECK(mesma_carta(cartas[assento][i], comum.mao.cartas[assento][i]));
+            }
+        }
+
+        CHECK(partida_exportar(&partida, &salva));
+        partida_encerrar(&partida);
+        partida_encerrar(&comum);
+    }
+
+    {
+        static Partida partida;
+
+        CHECK(!partida_iniciar_com_cartas(NULL, 1, CARTAS, 4));
+        CHECK(!partida_iniciar_com_cartas(&partida, 1, NULL, 4));
+        CHECK(partida.situacao == PARTIDA_VAZIA && partida.mao.baralho.head == NULL);
+        CHECK(!partida_iniciar_com_cartas(&partida, 1, DA_MANGA, 1));
+        CHECK(partida.situacao == PARTIDA_VAZIA && partida.mao.baralho.head == NULL);
+    }
+}
+
+static void test_o_adversario_faz_a_acao_dada(void)
+{
+    static Partida partida;
+    static Partida vazia;
+    PokerChips fichas;
+
+    CHECK(partida_agir_adversario_com(NULL, PASSAR) == POKER_ERR_ARGUMENT);
+    CHECK(partida_agir_adversario_com(&vazia, PASSAR) == POKER_ERR_STATE);
+
+    CHECK(partida_iniciar(&partida, 4));
+    CHECK(partida_agir_adversario_com(&partida, PASSAR) == POKER_ERR_TURN);
+    CHECK(partida_agir_jogador(&partida, PAGAR) == POKER_OK);
+    CHECK(partida.situacao == PARTIDA_VEZ_DO_ADVERSARIO);
+
+    /* Uma ação que o motor recusa deixa tudo como estava. */
+    fichas = partida.mao.mesa.player[TORNEIO_ASSENTO_ADVERSARIO].chips;
+    CHECK(partida_agir_adversario_com(&partida, PAGAR) == POKER_ERR_ACTION);
+    CHECK(partida.situacao == PARTIDA_VEZ_DO_ADVERSARIO);
+    CHECK(partida.quantidade_no_registro == 1);
+    CHECK(partida.mao.mesa.player[TORNEIO_ASSENTO_ADVERSARIO].chips == fichas);
+
+    CHECK(partida_agir_adversario_com(&partida, PASSAR) == POKER_OK);
+    CHECK(partida.mao.cartas_no_board == 3);
+    CHECK(partida.quantidade_no_registro == 2);
+    CHECK(partida.registro[1].tipo == REGISTRO_ACAO && partida.registro[1].acao.type == POKER_CHECK);
+
+    /* No flop ele fala primeiro: aposta o valor pedido e a vez volta ao jogador. */
+    CHECK(partida.situacao == PARTIDA_VEZ_DO_ADVERSARIO);
+    CHECK(partida_agir_adversario_com(&partida, (PokerAction){POKER_BET, 100}) == POKER_OK);
+    CHECK(partida.mao.mesa.player[TORNEIO_ASSENTO_ADVERSARIO].chips == fichas - 100);
+    CHECK(partida.situacao == PARTIDA_VEZ_DO_JOGADOR);
+
+    CHECK(partida_agir_jogador(&partida, DESISTIR) == POKER_OK);
+    CHECK(partida_agir_adversario_com(&partida, PASSAR) == POKER_ERR_STATE);
+    partida_encerrar(&partida);
+}
+
+static void test_o_gatilho_combinado_da_o_resultado_pedido(void)
+{
+    static const PokerCard CARTAS[] = {{14, POKER_SPADES}, {13, POKER_DIAMONDS}};
+
+    for (unsigned semente = 1; semente <= SEMENTES; semente++) {
+        for (int balas = 1; balas <= 6; balas++) {
+            for (int morrer = 0; morrer < 2; morrer++) {
+                static Partida partida;
+                PokerAIRng acao;
+                uint64_t estado;
+
+                CHECK(partida_iniciar(&partida, semente));
+                partida.risco.balas_roleta = balas;
+                partida.risco.usos_trapaca[PROB_TRAPACA_CUMPLICE] = 2;
+                estado = partida.estado_do_risco;
+                acao = partida.rng_acao;
+
+                /* Com as seis câmaras cheias não há como sobreviver. */
+                if (balas == 6 && morrer == 0) {
+                    CHECK(!partida_combinar_gatilho(&partida, false));
+                    CHECK(partida.estado_do_risco == estado && !partida.registro_perdido);
+                    partida_encerrar(&partida);
+                    continue;
+                }
+
+                CHECK(partida_combinar_gatilho(&partida, morrer == 1));
+                CHECK(partida.registro_perdido);
+
+                /* Combinar só avança o gerador do risco: o resto da partida fica como estava. */
+                CHECK(partida.situacao == PARTIDA_VEZ_DO_JOGADOR);
+                CHECK(partida.risco.balas_roleta == balas);
+                CHECK(partida.risco.usos_trapaca[PROB_TRAPACA_CUMPLICE] == 2);
+                CHECK(partida.rng_acao.state == acao.state);
+                CHECK(partida.quantidade_no_registro == 0);
+
+                partida.situacao = PARTIDA_ROLETA;
+                partida.roleta_motivo = ROLETA_DESCOBERTO;
+                CHECK(partida_puxar_gatilho(&partida));
+                CHECK(partida.situacao == (morrer == 1 ? PARTIDA_JOGADOR_MORTO : PARTIDA_VEZ_DO_JOGADOR));
+                partida_encerrar(&partida);
+            }
+        }
+    }
+
+    CHECK(!partida_combinar_gatilho(NULL, false));
+
+    /* A mão seguinte volta a se guardar: o que foi combinado ficou na anterior. */
+    {
+        static Partida partida;
+        static PartidaSalva salva;
+
+        CHECK(partida_iniciar_com_cartas(&partida, 1, CARTAS, 2));
+        CHECK(partida_combinar_gatilho(&partida, false));
+        CHECK(partida_agir_jogador(&partida, DESISTIR) == POKER_OK);
+        CHECK(partida_continuar(&partida));
+        CHECK(!partida.registro_perdido && partida_exportar(&partida, &salva));
+        partida_encerrar(&partida);
+    }
+}
+
 int main(void)
 {
     test_primeira_mao_comeca_na_vez_do_jogador();
@@ -1392,6 +1549,9 @@ int main(void)
     test_vencer_um_confronto_tira_uma_bala_e_recomeca_a_suspeita();
     test_a_ultima_bala_nao_sai_do_tambor();
     test_o_registro_guarda_acoes_e_gatilho_na_ordem();
-    puts("OK: partida com torneio, mao, fila de eventos, IA e roleta (turnos, confrontos, perfis, segunda vida do chefe, falencia e partidas inteiras).");
+    test_a_partida_comeca_com_as_cartas_combinadas();
+    test_o_adversario_faz_a_acao_dada();
+    test_o_gatilho_combinado_da_o_resultado_pedido();
+    puts("OK: partida com torneio, mao, fila de eventos, IA e roleta (turnos, confrontos, perfis, segunda vida do chefe, falencia, cartas e resultados combinados e partidas inteiras).");
     return EXIT_SUCCESS;
 }

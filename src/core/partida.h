@@ -161,8 +161,10 @@ typedef enum {
  * risco_da_mao e estado_do_risco_da_mao: risco e gerador como estavam quando a
  * mão atual começou; o que a mão muda neles se refaz pelo registro.
  * registro e quantidade_no_registro: o que aconteceu na mão atual, na ordem.
- * registro_perdido: true se a mão passou de PARTIDA_REGISTRO_MAXIMO entradas
- * e o registro ficou incompleto; nesse caso ela não pode mais ser guardada.
+ * registro_perdido: true se a mão não se refaz pela semente e pelo registro:
+ * ela passou de PARTIDA_REGISTRO_MAXIMO entradas, ou teve cartas ou resultados
+ * combinados (ver partida_iniciar_com_cartas e partida_combinar_trapaca). Ela
+ * não pode mais ser guardada.
  *
  * Não copie uma Partida: o contexto da IA aponta para os geradores que ela
  * guarda. Zere com Partida partida = {0}; antes de partida_iniciar.
@@ -244,6 +246,31 @@ typedef struct {
 bool partida_iniciar(Partida *partida, unsigned semente);
 
 /**
+ * Começa uma partida como partida_iniciar, com as cartas dadas no topo do
+ * baralho da primeira mão. Elas saem na ordem do vetor: uma para cada jogador,
+ * a começar pelo dealer, e mais uma para cada; depois uma queimada e as três do
+ * flop, uma queimada e o turn, uma queimada e o river. É a mão guiada do
+ * tutorial (ver core/tutorial.h).
+ *
+ * Essa mão não pode ser guardada por partida_exportar, porque a semente não
+ * basta para refazê-la. As mãos seguintes são embaralhadas como sempre.
+ *
+ * @param partida partida zerada ou já usada.
+ * @param semente como em partida_iniciar.
+ * @param cartas cartas diferentes entre si e diferentes da que começa na manga
+ * (o 2 de paus), que fica fora do baralho.
+ * @param quantidade quantas cartas há no vetor.
+ * @return true se a partida começou; false também se alguma das cartas não
+ * pode ir para o topo.
+ */
+bool partida_iniciar_com_cartas(
+    Partida *partida,
+    unsigned semente,
+    const PokerCard *cartas,
+    size_t quantidade
+);
+
+/**
  * Libera o que a partida guarda, como o baralho de uma mão em andamento.
  * Pode ser chamada em qualquer situação e mais de uma vez.
  *
@@ -303,6 +330,17 @@ PokerChips partida_ajustar_aposta(const Partida *partida, PokerChips atual, int 
  * POKER_ERR_STATE se não há mão em andamento.
  */
 PokerStatus partida_agir_adversario(Partida *partida, PokerAIDecisionInfo *info_out);
+
+/**
+ * Aplica uma ação do adversário escolhida por quem chama, no lugar da IA. É
+ * como o tutorial faz o adversário seguir um roteiro.
+ *
+ * @param partida partida em PARTIDA_VEZ_DO_ADVERSARIO.
+ * @param acao ação do adversário.
+ * @return os códigos de partida_agir_adversario; uma ação que o motor recusa
+ * não altera nada.
+ */
+PokerStatus partida_agir_adversario_com(Partida *partida, PokerAction acao);
 
 /**
  * Passa para a mão seguinte depois do fim de uma mão. Se o adversário foi
@@ -376,6 +414,25 @@ int partida_chance_de_descoberta(const Partida *partida, TipoDePedido tipo);
 PokerStatus partida_trapacear(Partida *partida, PedidoTrapaca pedido, CheatResult *resultado);
 
 /**
+ * Combina o resultado da próxima trapaça, se ela for do tipo dado: pula os
+ * sorteios do gerador da partida até o próximo dar o que foi pedido. A trapaça
+ * continua a passar por partida_trapacear, com o mesmo custo, a mesma chance
+ * na tela e os mesmos eventos. É para o tutorial, que precisa mostrar uma
+ * trapaça que dá certo e uma que não dá; o jogo não combina nada.
+ *
+ * Depois disso a mão não pode mais ser guardada por partida_exportar:
+ * refazê-la repetiria os sorteios pulados.
+ *
+ * @param partida partida com uma mão em andamento.
+ * @param tipo a trapaça que vem a seguir.
+ * @param descoberta true para o jogador ser descoberto; false para a trapaça
+ * dar certo (no suborno, o dealer também aceita).
+ * @return true se combinou; false, sem mudar nada, se o tipo é inválido ou a
+ * chance de agora não deixa (0% ou 100%).
+ */
+bool partida_combinar_trapaca(Partida *partida, TipoDePedido tipo, bool descoberta);
+
+/**
  * Puxa o gatilho da roleta russa. O resultado sai do gerador da partida, e
  * não do rand global, então refazer a mão (ver partida_restaurar) dá o mesmo
  * resultado. Registra EVENTO_ROLETA.
@@ -390,6 +447,18 @@ PokerStatus partida_trapacear(Partida *partida, PedidoTrapaca pedido, CheatResul
  * @return true se o gatilho foi puxado; false se a partida não está na roleta.
  */
 bool partida_puxar_gatilho(Partida *partida);
+
+/**
+ * Combina o resultado do próximo partida_puxar_gatilho, como
+ * partida_combinar_trapaca faz com as trapaças. Também é só para o tutorial, e
+ * também impede que a mão seja guardada.
+ *
+ * @param partida partida a combinar.
+ * @param morrer true para a arma disparar; false para ela falhar.
+ * @return true se combinou; false, sem mudar nada, se o tambor não deixa
+ * (sobreviver com as seis câmaras cheias).
+ */
+bool partida_combinar_gatilho(Partida *partida, bool morrer);
 
 /**
  * Informa o que o jogador pode fazer agora.
@@ -454,7 +523,7 @@ PokerAIStyle partida_estilo_do_adversario(const Torneio *torneio);
  * @param partida partida a guardar.
  * @param salva recebe os dados; fica intacta se a função devolver false.
  * @return true se os dados foram preenchidos; false se a partida não pode
- * ser continuada ou se a mão passou de PARTIDA_REGISTRO_MAXIMO entradas.
+ * ser continuada ou se a mão não se refaz (ver Partida.registro_perdido).
  */
 bool partida_exportar(const Partida *partida, PartidaSalva *salva);
 

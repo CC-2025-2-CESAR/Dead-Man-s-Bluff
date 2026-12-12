@@ -50,6 +50,8 @@ make jogo
 
 ## Controles
 
+Para aprender a jogar, escolha **Tutorial** no menu: uma mão guiada que explica as apostas, a cartilha, as trapaças e a roleta, sem mexer no jogo salvo.
+
 Todas as ações também podem ser feitas com o **mouse**.
 
 | Tecla | Ação |

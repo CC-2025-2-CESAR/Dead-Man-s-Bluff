@@ -2,6 +2,7 @@
 #include "core/jogo.h"
 #include "core/partida.h"
 #include "core/salvamento.h"
+#include "core/tutorial.h"
 #include "ui/interface.h"
 #include "ui/animacoes.h"
 #include "ui/audio.h"
@@ -16,6 +17,7 @@
 typedef enum {
     ESTADO_MENU,
     ESTADO_MESA,
+    ESTADO_TUTORIAL,
     ESTADO_CONFIGURACOES,
     ESTADO_CONFIRMAR_NOVO_JOGO,
     ESTADO_SAIR
@@ -37,6 +39,12 @@ typedef struct {
 } Mesa;
 
 static Mesa mesa;
+
+/* O tutorial joga numa mesa só dele, que nunca passa por salvar_progresso: o jogo
+ * salvo continua como estava. */
+static Mesa mesa_do_tutorial;
+static Tutorial tutorial;
+
 static Configuracoes configuracoes;
 static int selecao_da_resolucao;
 static OpcaoMenu opcao_do_menu;
@@ -98,7 +106,7 @@ static bool continuar_partida(Mesa *mesa)
 /**
  * Executa um quadro da tela inicial: lê a entrada, desenha o menu e
  * devolve o estado seguinte (continua no menu, retoma o jogo salvo, começa
- * um jogo novo, vai para as configurações ou sai).
+ * um jogo novo, abre o tutorial, vai para as configurações ou sai).
  */
 static EstadoJogo executar_quadro_menu(void)
 {
@@ -123,6 +131,9 @@ static EstadoJogo executar_quadro_menu(void)
 
         case MENU_NOVO_JOGO:
             return ha_jogo_salvo ? ESTADO_CONFIRMAR_NOVO_JOGO : ESTADO_MESA;
+
+        case MENU_TUTORIAL:
+            return ESTADO_TUTORIAL;
 
         case MENU_CONFIGURACOES:
             selecao_da_resolucao = configuracoes.resolucao;
@@ -252,6 +263,17 @@ static void repassar_eventos(Partida *partida)
     restaurando_eventos = false;
 }
 
+/** Quantas fichas o jogador somou à aposta neste quadro: uma por vez, ou um big blind com Shift. */
+static int fichas_do_ajuste(const Partida *partida, const EntradaMesa *entrada)
+{
+    PokerChips blind = partida->mao.mesa.big_blind;
+
+    if (!entrada->ajuste_rapido)
+        return entrada->ajuste_aposta;
+
+    return entrada->ajuste_aposta * (blind > INT_MAX ? INT_MAX : (int)blind);
+}
+
 /**
  * Faz a partida andar um quadro: aplica o que o jogador pediu na vez dele,
  * deixa o adversário agir depois de uma pausa e segue para a mão ou a partida
@@ -265,13 +287,6 @@ static bool atualizar_partida(Mesa *mesa, const EntradaMesa *entrada, double tem
 {
     Partida *partida = &mesa->partida;
     bool avancou = false;
-    int ajuste_aposta = entrada->ajuste_aposta;
-
-    if (entrada->ajuste_rapido && ajuste_aposta != 0) {
-        PokerChips blind = partida->mao.mesa.big_blind;
-        int passo = blind > INT_MAX ? INT_MAX : (int)blind;
-        ajuste_aposta = ajuste_aposta < 0 ? -passo : passo;
-    }
 
     switch (partida->situacao) {
         case PARTIDA_VEZ_DO_JOGADOR:
@@ -283,7 +298,7 @@ static bool atualizar_partida(Mesa *mesa, const EntradaMesa *entrada, double tem
             if (partida->situacao != PARTIDA_VEZ_DO_JOGADOR)
                 break;
 
-            mesa->aposta = partida_ajustar_aposta(partida, mesa->aposta, ajuste_aposta);
+            mesa->aposta = partida_ajustar_aposta(partida, mesa->aposta, fichas_do_ajuste(partida, entrada));
 
             if (entrada->comando != COMANDO_NENHUM &&
                 partida_comando_jogador(partida, entrada->comando, mesa->aposta) == POKER_OK) {
@@ -376,6 +391,94 @@ static EstadoJogo executar_quadro_mesa(void)
     return ESTADO_MESA;
 }
 
+/** Começa a mão guiada do tutorial, sempre do primeiro passo. */
+static bool iniciar_tutorial(void)
+{
+    interface_mesa_limpar_eventos();
+    mesa_do_tutorial.espera_do_adversario = 0.0;
+    mesa_do_tutorial.aposta = 0;
+    mesa_do_tutorial.ativa = tutorial_iniciar(&tutorial, &mesa_do_tutorial.partida);
+    return mesa_do_tutorial.ativa;
+}
+
+/**
+ * Faz o tutorial andar um quadro: o adversário segue o roteiro depois da pausa
+ * de sempre, e o que o jogador fez vale se cumpre a tarefa do passo.
+ *
+ * @return true se o tutorial continua; false se ele acabou, ou se o adversário
+ * não pôde seguir o roteiro.
+ */
+static bool atualizar_tutorial(const EntradaMesa *entrada, double tempo)
+{
+    Partida *partida = &mesa_do_tutorial.partida;
+    TutorialEntrada feito;
+
+    if (partida->situacao == PARTIDA_VEZ_DO_ADVERSARIO) {
+        mesa_do_tutorial.espera_do_adversario += tempo;
+
+        if (mesa_do_tutorial.espera_do_adversario < PAUSA_DO_ADVERSARIO)
+            return true;
+
+        mesa_do_tutorial.espera_do_adversario = 0.0;
+        return tutorial_agir_adversario(&tutorial, partida) == POKER_OK;
+    }
+
+    mesa_do_tutorial.aposta = tutorial_ajustar_aposta(&tutorial, partida, mesa_do_tutorial.aposta,
+                                                      fichas_do_ajuste(partida, entrada));
+    feito.continuar = entrada->continuar;
+    feito.fechou_cartilha = entrada->fechou_cartilha;
+    feito.comando = entrada->comando;
+    feito.aposta = mesa_do_tutorial.aposta;
+    feito.pedido = entrada->pedido;
+
+    if (tutorial_fazer(&tutorial, partida, &feito))
+        mesa_do_tutorial.aposta = tutorial_ajustar_aposta(&tutorial, partida, 0, 0);
+
+    return tutorial_passo(&tutorial) != NULL;
+}
+
+/**
+ * Executa um quadro do tutorial, como executar_quadro_mesa, com o guia por cima
+ * da mesa e sem guardar nada. Volta ao menu quando o jogador pede ou quando o
+ * último passo acaba.
+ */
+static EstadoJogo executar_quadro_tutorial(void)
+{
+    Partida *partida = &mesa_do_tutorial.partida;
+    EntradaMesa entrada;
+    bool modal_estava_aberto;
+    bool continua;
+
+    if (!mesa_do_tutorial.ativa && !iniciar_tutorial())
+        return ESTADO_MENU;
+
+    repassar_eventos(partida);
+    modal_estava_aberto = interface_mesa_modal_aberto();
+    entrada = interface_mesa_ler_entrada();
+    continua = !entrada.voltar;
+
+    if (animacoes_ativas()) {
+        animacoes_atualizar(interface_tempo_do_quadro());
+    } else if (entrada.fechou_cartilha || !(modal_estava_aberto || interface_mesa_modal_aberto())) {
+        continua = continua && atualizar_tutorial(&entrada, interface_tempo_do_quadro());
+        repassar_eventos(partida);
+    }
+
+    if (!continua) {
+        encerrar_partida(&mesa_do_tutorial);
+        atualizar_menu();
+
+        /* O desenho termina este quadro. Sem ele, o menu leria de novo o ENTER que
+         * concluiu o tutorial e já entraria na opção escolhida. */
+        interface_menu_desenhar(opcao_do_menu, ha_jogo_salvo, aviso_do_menu);
+        return ESTADO_MENU;
+    }
+
+    interface_mesa_guiar(tutorial_passo(&tutorial), tutorial.passo + 1, tutorial_total_de_passos());
+    interface_mesa_desenhar(partida, mesa_do_tutorial.aposta);
+    return ESTADO_TUTORIAL;
+}
+
 void jogo_executar(void)
 {
     EstadoJogo estado = ESTADO_MENU;
@@ -396,6 +499,10 @@ void jogo_executar(void)
                 estado = executar_quadro_mesa();
                 break;
 
+            case ESTADO_TUTORIAL:
+                estado = executar_quadro_tutorial();
+                break;
+
             case ESTADO_CONFIGURACOES:
                 estado = executar_quadro_configuracoes();
                 break;
@@ -414,6 +521,9 @@ void jogo_executar(void)
         salvar_progresso(&mesa);
         encerrar_partida(&mesa);
     }
+
+    if (mesa_do_tutorial.ativa)
+        encerrar_partida(&mesa_do_tutorial);
 
     configuracoes_salvar_volumes(&configuracoes, "audio.cfg");
     audio_encerrar();

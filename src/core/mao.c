@@ -256,6 +256,11 @@ static bool preparar_mao(Mao *mao, const Torneio *torneio, const MaoAjustes *aju
 
     deck_shuffle(&mao->baralho);
 
+    if (ajustes != NULL && ajustes->quantidade_no_topo > 0 &&
+        !deck_move_to_top(&mao->baralho, ajustes->cartas_no_topo, ajustes->quantidade_no_topo)) {
+        return false;
+    }
+
     if (!deck_deal(&mao->baralho, torneio->dealer, mao->cartas)) {
         return false;
     }
