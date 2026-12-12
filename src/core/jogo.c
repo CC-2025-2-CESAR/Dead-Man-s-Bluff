@@ -283,6 +283,9 @@ static bool atualizar_partida(Mesa *mesa, const EntradaMesa *entrada, double tem
             if (partida->situacao != PARTIDA_VEZ_DO_JOGADOR)
                 break;
 
+            if (entrada->definir_aposta)
+                mesa->aposta = entrada->aposta_definida;
+
             mesa->aposta = partida_ajustar_aposta(partida, mesa->aposta, ajuste_aposta);
 
             if (entrada->comando != COMANDO_NENHUM &&
