@@ -228,4 +228,29 @@ size_t mao_cartas_ordenadas(
     PokerCard saida[MAO_CARTAS_ORDENADAS]
 );
 
+/**
+ * Escolhe a melhor combinação de cinco cartas de um assento com as cartas
+ * que já estão à vista (as duas da mão mais o flop, o turn ou o river),
+ * usando o avaliador de mãos (poker_evaluate_holdem), e organiza essas cinco
+ * da maior para a menor com o Insertion Sort da lista encadeada de cartas.
+ * Numa sequência A-2-3-4-5 o ás fica por último, que é onde ela o usa. Não
+ * altera a mão.
+ *
+ * Quem chama decide o que mostrar: as cartas do adversário só podem aparecer
+ * no showdown.
+ *
+ * @param mao mão já iniciada, com pelo menos o flop no board.
+ * @param assento TORNEIO_ASSENTO_JOGADOR ou TORNEIO_ASSENTO_ADVERSARIO.
+ * @param saida recebe as cinco cartas da combinação, ordenadas.
+ * @param valor recebe a avaliação (categoria e desempates), ou NULL.
+ * @return true se a combinação foi escolhida; false se a mão está vazia, o
+ * assento é inválido, o board ainda não tem o flop ou faltou memória.
+ */
+bool mao_melhor_combinacao(
+    const Mao *mao,
+    int assento,
+    PokerCard saida[5],
+    PokerHandValue *valor
+);
+
 #endif

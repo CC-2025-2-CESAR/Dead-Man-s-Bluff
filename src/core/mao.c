@@ -439,3 +439,54 @@ size_t mao_cartas_ordenadas(
     lista_cartas_liberar(&lista);
     return escritas;
 }
+
+bool mao_melhor_combinacao(
+    const Mao *mao,
+    int assento,
+    PokerCard saida[5],
+    PokerHandValue *valor
+)
+{
+    PokerHandValue avaliada;
+    ListaCartas lista = {0};
+    bool escolhida = false;
+
+    if (mao == NULL || saida == NULL || mao->situacao == MAO_VAZIA ||
+        (assento != TORNEIO_ASSENTO_JOGADOR &&
+         assento != TORNEIO_ASSENTO_ADVERSARIO) ||
+        mao->cartas_no_board < 3 || mao->cartas_no_board > MAO_CARTAS_NO_BOARD ||
+        poker_evaluate_holdem(mao->cartas[assento], mao->board,
+                              mao->cartas_no_board, &avaliada) != POKER_OK) {
+        return false;
+    }
+
+    if (lista_cartas_inserir_vetor(&lista, avaliada.best, 5)) {
+        lista_cartas_ordenar(&lista, ORDEM_DECRESCENTE);
+        escolhida = lista_cartas_copiar(&lista, saida, 5) == 5;
+    }
+
+    lista_cartas_liberar(&lista);
+
+    if (!escolhida) {
+        return false;
+    }
+
+    /* Na sequência A-2-3-4-5 o ás vale um: ele sai do começo e vai para o fim. */
+    if ((avaliada.category == POKER_STRAIGHT ||
+         avaliada.category == POKER_STRAIGHT_FLUSH) &&
+        avaliada.tiebreak[0] == 5) {
+        PokerCard as = saida[0];
+
+        for (int i = 0; i < 4; i++) {
+            saida[i] = saida[i + 1];
+        }
+
+        saida[4] = as;
+    }
+
+    if (valor != NULL) {
+        *valor = avaliada;
+    }
+
+    return true;
+}

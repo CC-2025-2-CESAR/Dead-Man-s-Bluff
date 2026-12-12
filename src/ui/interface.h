@@ -70,6 +70,9 @@ typedef struct {
  * das trapaças está aberto, os outros campos ficam sem pedido.
  * ajuste_rapido: Shift estava pressionado durante o ajuste; o jogo usa um
  * big blind no lugar de uma ficha.
+ * definir_aposta e aposta_definida: o jogador escolheu o valor direto, na
+ * barra ou num atalho de fração do pote; o jogo o leva para dentro dos
+ * limites legais, como qualquer ajuste.
  */
 typedef struct {
     ComandoJogador comando;
@@ -78,6 +81,8 @@ typedef struct {
     bool voltar;
     PedidoTrapaca pedido;
     bool ajuste_rapido;
+    bool definir_aposta;
+    PokerChips aposta_definida;
 } EntradaMesa;
 
 /**
