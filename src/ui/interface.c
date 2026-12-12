@@ -1,8 +1,12 @@
 #include "ui/interface.h"
 #include "ui/animacoes.h"
+#include "ui/apostas_mesa.h"
 #include "ui/cartas.h"
 #include "ui/painel.h"
+#include "ui/seletor_aposta.h"
 #include "ui/texto.h"
+#include "core/mao.h"
+#include "gameplay/resultado_texto.h"
 #include "raylib.h"
 
 #include <math.h>
@@ -46,7 +50,7 @@ static const Color COR_TEXTO = { 235, 235, 225, 255 };
 static const Color COR_TEXTO_SUAVE = { 150, 170, 155, 255 };
 static const Color COR_FUNDO_CLARO = { 52, 88, 70, 255 };
 
-static const char *ROTULOS_MENU[MENU_TOTAL] = { "CONTINUAR", "NOVO JOGO", "CONFIGURAÇÕES", "SAIR" };
+static const char *ROTULOS_MENU[MENU_TOTAL] = { "CONTINUAR", "NOVO JOGO", "TUTORIAL", "CONFIGURAÇÕES", "SAIR" };
 
 /** Espaço que a barra de título e a barra de tarefas tiram da altura do monitor. */
 #define MARGEM_VERTICAL_DA_JANELA 80
@@ -112,6 +116,8 @@ static Camera2D camera_da_janela(void)
 #define BOTAO_DIMINUIR 305
 #define BOTAO_CONTINUAR 306
 #define BOTAO_VOLTAR_DA_MESA 307
+#define BOTAO_FRACAO_DO_POTE 312 /* + fração, de 0 a SELETOR_FRACOES - 1 */
+#define BOTAO_TRILHO 315
 
 /**
  * Área clicável de uma tela. Cada tela registra os seus botões ao desenhar, e
@@ -374,7 +380,7 @@ void interface_menu_desenhar(OpcaoMenu selecionada, bool continuar_disponivel, c
     }
 
     for (int i = 0; i < MENU_TOTAL; i++) {
-        int y = 345 + i * 62;
+        int y = 322 + i * 56;
         bool apagada = i == MENU_CONTINUAR && !continuar_disponivel;
         int largura = texto_medir(ROTULOS_MENU[i], 44);
 
@@ -385,11 +391,11 @@ void interface_menu_desenhar(OpcaoMenu selecionada, bool continuar_disponivel, c
 
         if (!apagada)
             registrar_botao((Rectangle){ (float)((LARGURA_TELA - largura) / 2 - 40), (float)(y - 6),
-                                         (float)(largura + 80), 56.0f }, i);
+                                         (float)(largura + 80), 54.0f }, i);
     }
 
     if (aviso != NULL)
-        desenhar_texto_centralizado(aviso, 600, 24, COR_OURO);
+        desenhar_texto_centralizado(aviso, 612, 24, COR_OURO);
 
     desenhar_texto_centralizado("Clique ou use W/S e ENTER para escolher", ALTURA_TELA - 60, 20, COR_TEXTO_SUAVE);
 
@@ -783,6 +789,39 @@ static const Rectangle AREAS_DO_ADVERSARIO[2] = {
     { 872.0f, 412.0f, 94.0f, 132.0f }
 };
 
+static const Rectangle AREAS_DO_JOGADOR[2] = {
+    { 314.0f, 412.0f, 94.0f, 132.0f },
+    { 420.0f, 412.0f, 94.0f, 132.0f }
+};
+
+static const Rectangle AREA_DO_POTE = { 554.0f, 184.0f, 172.0f, 60.0f };
+static const Rectangle AREA_DAS_FICHAS_DO_JOGADOR = { 30.0f, 526.0f, 200.0f, 62.0f };
+static const Rectangle AREA_DAS_FICHAS_DO_ADVERSARIO = { 1050.0f, 526.0f, 200.0f, 62.0f };
+static const Rectangle AREA_DA_SUSPEITA = { 32.0f, 642.0f, 200.0f, 34.0f };
+
+/* A aposta na frente de cada um, do rótulo do blind ao valor (ver ui/apostas_mesa.c). */
+static const Rectangle AREA_DA_APOSTA_DO_JOGADOR = { 250.0f, 296.0f, 120.0f, 104.0f };
+static const Rectangle AREA_DA_APOSTA_DO_ADVERSARIO = { 910.0f, 296.0f, 120.0f, 104.0f };
+
+/* A melhor mão do jogador: o título, as cinco cartas em cantos de 32 px a cada 35 e o nome. */
+static const Rectangle AREA_DA_MELHOR_MAO = { 554.0f, 446.0f, 5.0f * 35.0f - 3.0f, 100.0f };
+
+/* O guia do tutorial (ver interface_mesa_guiar). guia é o passo atual, ou NULL fora do
+ * tutorial; guia_a_vista é o passo cuja caixa apareceu no último desenho, ou NULL enquanto
+ * ela espera o adversário, uma animação ou um aviso. */
+static const TutorialPasso *guia;
+static int guia_numero;
+static int guia_total;
+static const TutorialPasso *guia_a_vista;
+static double inicio_do_guia;
+static double inicio_do_passo;
+
+/** Indica se a mesa aceita a tarefa agora: fora do tutorial, sempre; nele, só a do passo à vista. */
+static bool guia_deixa(TutorialTarefa tarefa)
+{
+    return guia == NULL || (guia_a_vista != NULL && guia_a_vista->tarefa == tarefa);
+}
+
 static bool carta_esta_a_vista(PokerCard carta)
 {
     for (int i = 0; i < total_de_cartas_a_vista; i++) {
@@ -803,6 +842,9 @@ static PedidoTrapaca montar_pedido(TipoDePedido tipo, int carta_da_mao, PokerCar
 /** Diz por que uma trapaça não pode ser escolhida agora. */
 static const char *motivo_da_trapaca(PokerStatus status)
 {
+    if (guia != NULL)
+        return "No tutorial, use a trapaça que a caixa pede.";
+
     switch (status) {
         case POKER_ERR_CHIPS:
             return "Você não tem fichas para pagar isso.";
@@ -831,10 +873,10 @@ static void fechar_trapacas(void)
     aviso_das_trapacas = NULL;
 }
 
-/** Abre o menu das trapaças, se for a vez do jogador. */
+/** Abre o menu das trapaças, se for a vez do jogador. No tutorial, só no passo que pede uma. */
 static void abrir_trapacas(void)
 {
-    if (!vez_do_jogador_vista)
+    if (!vez_do_jogador_vista || !guia_deixa(TUTORIAL_TRAPACEAR))
         return;
 
     trocar_tela(TRAPACAS_MENU);
@@ -1182,12 +1224,65 @@ static void ler_entrada_da_cartilha(void)
         cartilha_segue_a_mao = false;
 }
 
+/* O seletor de aposta do último quadro, para a leitura de entrada do seguinte consultar. */
+static FaixaDeAposta faixa_da_aposta;
+static SeletorAposta seletor_da_aposta;
+static bool seletor_da_aposta_visivel;
+static bool arrastando_o_trilho;
+
+/* As frações do pote dos atalhos do seletor: 1/2, 3/4 e o pote inteiro. */
+static const int NUMERADOR_DA_FRACAO[SELETOR_FRACOES] = { 1, 3, 1 };
+static const int DENOMINADOR_DA_FRACAO[SELETOR_FRACOES] = { 2, 4, 1 };
+static const char *const ROTULO_DA_FRACAO[SELETOR_FRACOES] = { "½", "¾", "POTE" };
+
+/**
+ * Entrada do seletor de aposta: os atalhos de fração do pote, a barra que se arrasta e a roda do
+ * mouse sobre a tira (que anda um big blind por giro). Os botões de menos e de mais seguem com
+ * os de sempre.
+ */
+static void ler_entrada_do_seletor(EntradaMesa *entrada, bool *roda_do_mouse)
+{
+    int clicado = botao_clicado();
+
+    if (!IsMouseButtonDown(MOUSE_BUTTON_LEFT) || !seletor_da_aposta_visivel)
+        arrastando_o_trilho = false;
+
+    if (!seletor_da_aposta_visivel)
+        return;
+
+    if (clicado >= BOTAO_FRACAO_DO_POTE && clicado < BOTAO_FRACAO_DO_POTE + SELETOR_FRACOES) {
+        int fracao = clicado - BOTAO_FRACAO_DO_POTE;
+
+        entrada->definir_aposta = true;
+        entrada->aposta_definida = faixa_aposta_fracao_do_pote(&faixa_da_aposta, NUMERADOR_DA_FRACAO[fracao],
+                                                                 DENOMINADOR_DA_FRACAO[fracao]);
+    } else if (clicado == BOTAO_TRILHO) {
+        arrastando_o_trilho = true;
+    }
+
+    if (arrastando_o_trilho) {
+        entrada->definir_aposta = true;
+        entrada->aposta_definida = seletor_aposta_no_trilho(&seletor_da_aposta, &faixa_da_aposta,
+                                                            posicao_do_mouse().x);
+    } else if (mouse_sobre(seletor_da_aposta.area)) {
+        float roda = GetMouseWheelMove();
+
+        if (roda != 0.0f) {
+            entrada->ajuste_aposta = roda > 0.0f ? 1 : -1;
+            *roda_do_mouse = true;
+        }
+    }
+}
+
 EntradaMesa interface_mesa_ler_entrada(void)
 {
-    EntradaMesa entrada = { COMANDO_NENHUM, 0, false, false, { PEDIDO_NENHUM, 0, { 0, POKER_CLUBS } }, false };
+    EntradaMesa entrada = { COMANDO_NENHUM, 0, false, false, { PEDIDO_NENHUM, 0, { 0, POKER_CLUBS } }, false, false,
+                            false, 0 };
+    bool roda_do_mouse = false;
 
     if (cartilha_aberta) {
         ler_entrada_da_cartilha();
+        entrada.fechou_cartilha = !cartilha_aberta;
         return entrada;
     }
 
@@ -1267,6 +1362,8 @@ EntradaMesa interface_mesa_ler_entrada(void)
     entrada.continuar = IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE);
     entrada.voltar = IsKeyPressed(KEY_ESCAPE);
 
+    ler_entrada_do_seletor(&entrada, &roda_do_mouse);
+
     switch (botao_clicado()) {
         case BOTAO_DESISTIR:
             entrada.comando = COMANDO_DESISTIR;
@@ -1309,7 +1406,13 @@ EntradaMesa interface_mesa_ler_entrada(void)
     }
 
     entrada.ajuste_rapido = entrada.ajuste_aposta != 0 &&
-                            (IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT));
+                            (roda_do_mouse || IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT));
+
+    /* No tutorial, a tecla ou o clique duplo que fechou a caixa anterior não pode passar
+     * também por esta antes de o jogador a ver. */
+    if (guia != NULL && painel_progresso(inicio_do_passo, 0.3) < 1.0f)
+        entrada.continuar = false;
+
     return entrada;
 }
 
@@ -1402,6 +1505,7 @@ void interface_mesa_limpar_eventos(void)
     inicio_do_recado = -100.0;
     cartilha_aberta = false;
     cartilha_disponivel = false;
+    interface_mesa_guiar(NULL, 0, 0);
     fechar_trapacas();
     animacoes_cancelar();
 }
@@ -1591,6 +1695,8 @@ void interface_mesa_registrar_evento(const EventoJogo *evento)
     char cartas[64];
     static const char *RUAS[] = {"Pré-flop", "Flop", "Turn", "River"};
 
+    apostas_mesa_registrar_evento(evento);
+
     switch (evento->tipo) {
         case EVENTO_MAO_INICIADA:
             inicio_da_revelacao = -1.0;
@@ -1633,7 +1739,7 @@ void interface_mesa_registrar_evento(const EventoJogo *evento)
 
         case EVENTO_POTE_PAGO:
             snprintf(linha, sizeof linha, "Pote de %lld: %s",
-                     (long long)evento->pote.pote,
+                     (long long)(evento->pote.pote - evento->pote.devolucao[0] - evento->pote.devolucao[1]),
                      evento->pote.vencedores == 1u ? "você ganhou"
                      : evento->pote.vencedores == 2u ? "o adversário ganhou"
                      : "empate");
@@ -1664,7 +1770,7 @@ void interface_mesa_registrar_evento(const EventoJogo *evento)
                 snprintf(linha, sizeof linha, "Roleta russa (%s): BANG! Você morreu",
                          evento->roleta.por_falencia ? "falência" : "trapaça descoberta");
             } else {
-                snprintf(linha, sizeof linha, "Roleta russa (%s): click, você sobreviveu (agora %d balas)",
+                snprintf(linha, sizeof linha, "Roleta (%s): click, você sobreviveu (agora %d balas)",
                          evento->roleta.por_falencia ? "falência" : "trapaça descoberta",
                          evento->roleta.balas_depois);
             }
@@ -1719,13 +1825,16 @@ static void botao_unico_da_mesa(const char *rotulo, int id)
 /**
  * Ações da vez do jogador, alinhadas à direita: DESISTIR, PASSAR ou IGUALAR
  * (com o valor), APOSTAR ou AUMENTAR (vermelho), ALL-IN e o botão da máscara,
- * que abre as trapaças. A que não vale agora aparece apagada. O valor da
- * aposta fica numa barrinha com menos e mais em cima do APOSTAR/AUMENTAR.
+ * que abre as trapaças. A que não vale agora aparece apagada; no tutorial, só
+ * vale a que o passo pede. O valor da aposta fica no seletor em cima deles (ver
+ * ui/seletor_aposta.h).
  */
 static void desenhar_acoes_do_jogador(const Partida *partida, PokerChips aposta_escolhida)
 {
     PokerLegalActions legal;
     bool apostar = aposta_escolhida > 0;
+    bool pode_apostar = apostar && guia_deixa(TUTORIAL_APOSTAR);
+    bool pode_trapacear = guia_deixa(TUTORIAL_TRAPACEAR);
     char pagar[32];
     char valor[24];
     float y = BOTOES_DA_MESA_Y;
@@ -1745,29 +1854,49 @@ static void desenhar_acoes_do_jogador(const Partida *partida, PokerChips aposta_
     else
         snprintf(pagar, sizeof pagar, "IGUALAR %lld", (long long)legal.call_cost);
 
-    botao_da_mesa(desistir, "DESISTIR", false, legal.fold, BOTAO_DESISTIR);
-    botao_da_mesa(igualar, pagar, false, legal.check || legal.call, BOTAO_PASSAR_OU_PAGAR);
-    botao_da_mesa(aumentar, partida->mao.mesa.current_bet > 0 ? "AUMENTAR" : "APOSTAR", true, apostar, BOTAO_APOSTAR);
-    botao_da_mesa(all_in, "ALL-IN", false, legal.all_in, BOTAO_ALL_IN);
+    botao_da_mesa(desistir, "DESISTIR", false, legal.fold && guia == NULL, BOTAO_DESISTIR);
+    botao_da_mesa(igualar, pagar, false, (legal.check || legal.call) && guia_deixa(TUTORIAL_PASSAR_OU_PAGAR),
+                  BOTAO_PASSAR_OU_PAGAR);
+    botao_da_mesa(aumentar, partida->mao.mesa.current_bet > 0 ? "AUMENTAR" : "APOSTAR", true, pode_apostar,
+                  BOTAO_APOSTAR);
+    botao_da_mesa(all_in, "ALL-IN", false, legal.all_in && guia == NULL, BOTAO_ALL_IN);
 
-    painel_botao(mascara, "", 19, false, mouse_sobre(mascara), true);
+    botao_da_mesa(mascara, "", false, pode_trapacear, BOTAO_TRAPACAS);
     painel_icone(ICONE_MASCARA, (Rectangle){ mascara.x + 4.0f, mascara.y - 4.0f, mascara.width - 8.0f, h + 8.0f },
-                 PAINEL_OURO_VIVO);
-    registrar_botao(mascara, BOTAO_TRAPACAS);
+                 pode_trapacear ? PAINEL_OURO_VIVO : PAINEL_TEXTO_SUAVE);
 
-    if (apostar) {
-        Rectangle barra = { aumentar.x, y - 40.0f, aumentar.width, 32.0f };
-        Rectangle menos = { barra.x, barra.y, 36.0f, barra.height };
-        Rectangle mais = { barra.x + barra.width - 36.0f, barra.y, 36.0f, barra.height };
-        int largura;
+    seletor_da_aposta_visivel = apostar && seletor_aposta_faixa(partida, &faixa_da_aposta);
 
+    /* No tutorial, a barra termina na maior aposta do passo, e não no all-in. */
+    if (seletor_da_aposta_visivel && pode_apostar && guia != NULL && faixa_da_aposta.maximo > guia->aposta_maxima)
+        faixa_da_aposta.maximo = guia->aposta_maxima;
+
+    if (seletor_da_aposta_visivel) {
+        SeletorAposta seletor = seletor_aposta_posicionar(aumentar.x + aumentar.width, y - 40.0f);
+        bool no_maximo = aposta_escolhida >= faixa_da_aposta.maximo;
+
+        seletor_da_aposta = seletor;
         snprintf(valor, sizeof valor, "%lld", (long long)aposta_escolhida);
-        largura = texto_medir(valor, 18);
-        DrawRectangleRec(barra, Fade(PAINEL_FUNDO, 0.92f));
-        DrawRectangleLinesEx(barra, 1.0f, Fade(PAINEL_OURO, 0.7f));
-        botao_da_mesa(menos, "-", false, true, BOTAO_DIMINUIR);
-        botao_da_mesa(mais, "+", false, true, BOTAO_AUMENTAR);
-        texto_desenhar(valor, (int)(barra.x + (barra.width - (float)largura) / 2.0f), (int)(barra.y + 7.0f), 18, PAINEL_TEXTO);
+
+        for (int i = 0; i < SELETOR_FRACOES; i++) {
+            painel_botao(seletor.fracoes[i], ROTULO_DA_FRACAO[i], 14, false, mouse_sobre(seletor.fracoes[i]),
+                         pode_apostar);
+
+            if (pode_apostar)
+                registrar_botao(seletor.fracoes[i], BOTAO_FRACAO_DO_POTE + i);
+        }
+
+        botao_da_mesa(seletor.menos, "-", false, pode_apostar, BOTAO_DIMINUIR);
+        botao_da_mesa(seletor.mais, "+", false, pode_apostar, BOTAO_AUMENTAR);
+        seletor_aposta_desenhar_trilho(&seletor, &faixa_da_aposta, aposta_escolhida, arrastando_o_trilho);
+
+        if (pode_apostar)
+            registrar_botao(seletor.trilho, BOTAO_TRILHO);
+
+        DrawRectangleRec(seletor.valor, Fade(PAINEL_FUNDO, 0.92f));
+        DrawRectangleLinesEx(seletor.valor, 1.0f, Fade(PAINEL_OURO, 0.7f));
+        texto_desenhar(valor, (int)(seletor.valor.x + (seletor.valor.width - (float)texto_medir(valor, 18)) / 2.0f),
+                       (int)(seletor.valor.y + 7.0f), 18, no_maximo ? PAINEL_VERMELHO_VIVO : PAINEL_TEXTO);
     }
 }
 
@@ -1832,6 +1961,9 @@ static void registrar_disponibilidade(const Partida *partida)
 
             trapaca_status[tipo] = alguma ? POKER_OK : primeiro_erro;
         }
+
+        if (guia != NULL && tipo != (int)guia->trapaca)
+            trapaca_status[tipo] = POKER_ERR_ACTION;
     }
 
     if (!vez_do_jogador_vista)
@@ -2915,9 +3047,9 @@ static int suspeita_media(const Partida *partida)
 /** Suspeita no canto de baixo da mesa: só o rótulo e a barra, como nos mockups. */
 static void desenhar_suspeita_na_mesa(const Partida *partida)
 {
-    texto_desenhar("SUSPEITA", 32, 642, 16, PAINEL_OURO);
-    painel_barra((Rectangle){ 32.0f, 664.0f, 200.0f, 12.0f }, (float)suspeita_media(partida) / 100.0f, 5,
-                 PAINEL_VERMELHO_VIVO);
+    texto_desenhar("SUSPEITA", (int)AREA_DA_SUSPEITA.x, (int)AREA_DA_SUSPEITA.y, 16, PAINEL_OURO);
+    painel_barra((Rectangle){ AREA_DA_SUSPEITA.x, AREA_DA_SUSPEITA.y + 22.0f, AREA_DA_SUSPEITA.width, 12.0f },
+                 (float)suspeita_media(partida) / 100.0f, 5, PAINEL_VERMELHO_VIVO);
 }
 
 /** Recado curto no alto da mesa, que some sozinho. */
@@ -2948,6 +3080,39 @@ static bool adversario_mostra_as_cartas(const Mao *mao)
     return terminou && mao->resultado.showdown && !animacoes_ativas();
 }
 
+/** Onde fica a carta i do board, de 0 (a primeira do flop) a 4 (o river). */
+static Rectangle area_da_carta_do_board(int i)
+{
+    return (Rectangle){ 375.0f + (float)i * 108.0f, 249.0f, 94.0f, 132.0f };
+}
+
+/** Diz se a carta forma a combinação de quem venceu o showdown (das duas mãos, num empate). */
+static bool carta_faz_parte_da_vitoria(const Mao *mao, PokerCard carta)
+{
+    const PokerResult *resultado = &mao->resultado;
+
+    return ((resultado->winners & 1u) != 0u && resultado_carta_na_combinacao(&resultado->value[0], carta)) ||
+           ((resultado->winners & 2u) != 0u && resultado_carta_na_combinacao(&resultado->value[1], carta));
+}
+
+/**
+ * No showdown, emoldura em ouro as cartas da combinação vencedora e escurece as demais,
+ * por cima da carta já desenhada: as cartas em si não mudam.
+ */
+static void destacar_carta_do_showdown(const Mao *mao, PokerCard carta, Rectangle area)
+{
+    if (carta_faz_parte_da_vitoria(mao, carta)) {
+        float pulso = 0.5f + 0.5f * sinf((float)GetTime() * 3.0f);
+
+        DrawRectangleRoundedLinesEx((Rectangle){ area.x - 3.0f, area.y - 3.0f, area.width + 6.0f, area.height + 6.0f },
+                                    0.07f, 6, 3.0f, Fade(PAINEL_OURO_VIVO, 0.8f + 0.2f * pulso));
+        DrawRectangleRoundedLinesEx((Rectangle){ area.x - 5.5f, area.y - 5.5f, area.width + 11.0f, area.height + 11.0f },
+                                    0.07f, 6, 1.5f, Fade(PAINEL_OURO_VIVO, 0.2f + 0.2f * pulso));
+    } else {
+        DrawRectangleRounded(area, 0.07f, 6, Fade(BLACK, 0.5f));
+    }
+}
+
 /** As imagens das cartas ocupam a mesa; o adversário revela as suas no showdown. */
 static void desenhar_cartas_da_mesa(const Partida *partida)
 {
@@ -2962,7 +3127,7 @@ static void desenhar_cartas_da_mesa(const Partida *partida)
 
     for (int i = 0; i < frentes + versos && (size_t)i < mao->cartas_no_board; i++) {
         PokerCard carta = mao->board[i];
-        Rectangle area = { 375.0f + (float)i * 108.0f, 249.0f, 94.0f, 132.0f };
+        Rectangle area = area_da_carta_do_board(i);
         bool mostrar_frente = i < frentes || virada >= 0.5f;
 
         if (i >= frentes && virada >= 0.0f) {
@@ -2977,17 +3142,22 @@ static void desenhar_cartas_da_mesa(const Partida *partida)
             cartas_desenhar_frente(carta, is_card_marked(&partida->cheats, carta), area);
         else
             cartas_desenhar_verso(false, area);
+
+        if (revelar_adversario && mostrar_frente)
+            destacar_carta_do_showdown(mao, carta, area);
     }
 
     for (int i = 0; i < 2; i++) {
         PokerCard carta = mao->cartas[TORNEIO_ASSENTO_JOGADOR][i];
-        Rectangle area = { 314.0f + (float)i * 106.0f, 412.0f, 94.0f, 132.0f };
 
-        cartas_desenhar_frente(carta, is_card_marked(&partida->cheats, carta), area);
+        cartas_desenhar_frente(carta, is_card_marked(&partida->cheats, carta), AREAS_DO_JOGADOR[i]);
 
         if (revelar_adversario) {
-            cartas_desenhar_frente(mao->cartas[TORNEIO_ASSENTO_ADVERSARIO][i],
-                                   marcou_carta_do_adversario[i], AREAS_DO_ADVERSARIO[i]);
+            PokerCard do_adversario = mao->cartas[TORNEIO_ASSENTO_ADVERSARIO][i];
+
+            destacar_carta_do_showdown(mao, carta, AREAS_DO_JOGADOR[i]);
+            cartas_desenhar_frente(do_adversario, marcou_carta_do_adversario[i], AREAS_DO_ADVERSARIO[i]);
+            destacar_carta_do_showdown(mao, do_adversario, AREAS_DO_ADVERSARIO[i]);
         } else if (adversario_recebeu_cartas) {
             cartas_desenhar_verso(marcou_carta_do_adversario[i], AREAS_DO_ADVERSARIO[i]);
 
@@ -2999,34 +3169,74 @@ static void desenhar_cartas_da_mesa(const Partida *partida)
 }
 
 /**
- * As suas cartas junto com o board, da maior para a menor, no vão entre as
- * duas mãos. Quem ordena é o Insertion Sort da lista encadeada, por
- * mao_cartas_ordenadas.
+ * A melhor combinação de cinco cartas que o jogador tem agora, com o nome dela, no vão
+ * entre as duas mãos. Quem escolhe as cinco é o avaliador de mãos e quem as organiza,
+ * da maior para a menor, é o Insertion Sort da lista encadeada (mao_melhor_combinacao).
  */
-static void desenhar_mao_ordenada(const Partida *partida)
+static void desenhar_melhor_mao(const Partida *partida)
 {
     const Mao *mao = &partida->mao;
-    PokerCard ordenadas[MAO_CARTAS_ORDENADAS];
-    size_t quantidade;
-    float largura;
+    PokerCard melhores[5];
+    PokerHandValue valor;
+    char nome[RESULTADO_TEXTO_MAXIMO];
+    Rectangle area = AREA_DA_MELHOR_MAO;
 
     /* Só a partir do flop, e nunca antes de as cartas virarem na mesa. */
     if (mao->cartas_no_board < 3 || animacoes_ativas() ||
         animacoes_board_frentes() < (int)mao->cartas_no_board)
         return;
 
-    quantidade = mao_cartas_ordenadas(mao, TORNEIO_ASSENTO_JOGADOR, ordenadas);
-    if (quantidade == 0)
+    if (!mao_melhor_combinacao(mao, TORNEIO_ASSENTO_JOGADOR, melhores, &valor))
         return;
 
-    largura = (float)quantidade * 35.0f - 3.0f;
-    desenhar_texto_centralizado("SUA MÃO ORDENADA", 446, 14, PAINEL_OURO);
+    desenhar_texto_centralizado("MELHOR MÃO ATUAL", (int)area.y, 14, PAINEL_OURO);
 
-    for (size_t i = 0; i < quantidade; i++) {
-        float x = ((float)LARGURA_TELA - largura) / 2.0f + (float)i * 35.0f;
+    for (int i = 0; i < 5; i++)
+        cartas_desenhar_indice(melhores[i], (Rectangle){ area.x + (float)i * 35.0f, area.y + 20.0f, 32.0f, 58.0f });
 
-        cartas_desenhar_indice(ordenadas[i], (Rectangle){ x, 466.0f, 32.0f, 58.0f });
-    }
+    resultado_nome_da_combinacao(&valor, nome, sizeof nome);
+    desenhar_texto_centralizado(nome, (int)area.y + 84, 14, PAINEL_TEXTO);
+}
+
+/**
+ * O resultado do showdown no alto da mesa, sem tela nova: quem venceu, a combinação de cada
+ * um e o motivo (a categoria mais forte ou, num empate de combinação, a carta que desempata,
+ * como o kicker). Só aparece quando as cartas do adversário já foram reveladas; se alguém
+ * desistiu, nada é mostrado do adversário. No tutorial, quem conta o resultado é a caixa do
+ * guia, que fica nesse mesmo lugar.
+ */
+static void desenhar_resultado_do_showdown(const Partida *partida)
+{
+    const Mao *mao = &partida->mao;
+    const PokerResult *resultado = &mao->resultado;
+    const PokerHandValue *vencedora = resultado->winners == 2u ? &resultado->value[1] : &resultado->value[0];
+    const PokerHandValue *perdedora = resultado->winners == 2u ? &resultado->value[0] : &resultado->value[1];
+    Rectangle area = { 260.0f, 36.0f, 760.0f, 96.0f };
+    char titulo[RESULTADO_TEXTO_MAXIMO];
+    char sua[RESULTADO_TEXTO_MAXIMO];
+    char dele[RESULTADO_TEXTO_MAXIMO];
+    char combinacoes[3 * RESULTADO_TEXTO_MAXIMO];
+    char motivo[RESULTADO_TEXTO_MAXIMO];
+
+    if (guia != NULL || !adversario_mostra_as_cartas(mao))
+        return;
+
+    if (resultado->winners == 1u)
+        snprintf(titulo, sizeof titulo, "VOCÊ VENCEU O POTE DE %lld", (long long)resultado->contested);
+    else if (resultado->winners == 2u)
+        snprintf(titulo, sizeof titulo, "O ADVERSÁRIO VENCEU O POTE DE %lld", (long long)resultado->contested);
+    else
+        snprintf(titulo, sizeof titulo, "EMPATE: POTE DE %lld DIVIDIDO", (long long)resultado->contested);
+
+    resultado_nome_da_combinacao(&resultado->value[TORNEIO_ASSENTO_JOGADOR], sua, sizeof sua);
+    resultado_nome_da_combinacao(&resultado->value[TORNEIO_ASSENTO_ADVERSARIO], dele, sizeof dele);
+    snprintf(combinacoes, sizeof combinacoes, "Você: %s     Adversário: %s", sua, dele);
+    resultado_motivo_da_vitoria(vencedora, perdedora, motivo, sizeof motivo);
+
+    painel_desenhar(area, 1.0f);
+    desenhar_texto_centralizado(titulo, (int)area.y + 12, 22, PAINEL_OURO_VIVO);
+    desenhar_texto_centralizado(combinacoes, (int)area.y + 44, 16, PAINEL_TEXTO);
+    desenhar_texto_centralizado(motivo, (int)area.y + 68, 14, PAINEL_TEXTO_SUAVE);
 }
 
 static void desenhar_carta_ampliada(void)
@@ -3319,6 +3529,346 @@ static void desenhar_cartilha(void)
     desenhar_detalhe_da_mao(abertura);
 }
 
+/* ------------------------------------------------------------------------
+ * Guia do tutorial: a caixa com o texto do passo, o escuro em volta do que
+ * ele mostra e a moldura no que o jogador precisa clicar. O roteiro vem de
+ * core/tutorial.h; aqui só se desenha o passo recebido.
+ * ------------------------------------------------------------------------ */
+
+#define AREAS_ACESAS_MAXIMAS 3
+
+/* As partes da mesa que o passo deixa claras, e quanto do resto já escureceu. */
+static Rectangle areas_acesas[AREAS_ACESAS_MAXIMAS];
+static int total_de_areas_acesas;
+static float escuro_do_guia;
+
+void interface_mesa_guiar(const TutorialPasso *passo, int numero, int total)
+{
+    guia = passo;
+    guia_numero = numero;
+    guia_total = total;
+
+    if (passo == NULL) {
+        guia_a_vista = NULL;
+        escuro_do_guia = 0.0f;
+    }
+}
+
+/**
+ * Decide se a caixa do passo aparece neste quadro. Ela espera a vez do
+ * adversário, as animações e os avisos, porque fala de como a mesa fica depois
+ * deles.
+ */
+static void atualizar_guia(const Partida *partida)
+{
+    const TutorialPasso *antes = guia_a_vista;
+    bool espera = partida->situacao == PARTIDA_VEZ_DO_ADVERSARIO || animacoes_ativas() ||
+                  aviso_aberto != AVISO_NENHUM;
+
+    guia_a_vista = espera ? NULL : guia;
+
+    if (guia_a_vista != NULL && guia_a_vista != antes) {
+        inicio_do_passo = GetTime();
+
+        if (antes == NULL)
+            inicio_do_guia = inicio_do_passo;
+    }
+}
+
+static Rectangle com_folga(Rectangle area, float folga)
+{
+    return (Rectangle){ area.x - folga, area.y - folga, area.width + 2.0f * folga, area.height + 2.0f * folga };
+}
+
+/** O menor retângulo que contém os dois. */
+static Rectangle unir_areas(Rectangle a, Rectangle b)
+{
+    float x = fminf(a.x, b.x);
+    float y = fminf(a.y, b.y);
+
+    return (Rectangle){ x, y, fmaxf(a.x + a.width, b.x + b.width) - x, fmaxf(a.y + a.height, b.y + b.height) - y };
+}
+
+/** Acha a área de um botão já registrado neste quadro. */
+static bool area_do_botao(int id, Rectangle *area)
+{
+    for (int i = 0; i < total_de_botoes; i++) {
+        if (botoes[i].id == id) {
+            *area = botoes[i].area;
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/** O botão que leva à tarefa do passo, na tela que está aberta; BOTAO_NENHUM nos passos de ler. */
+static int botao_da_tarefa(const TutorialPasso *passo)
+{
+    switch (passo->tarefa) {
+        case TUTORIAL_LER:
+            break;
+
+        case TUTORIAL_VER_CARTILHA:
+            return cartilha_aberta ? BOTAO_FECHAR_CARTILHA : BOTAO_CARTILHA;
+
+        case TUTORIAL_PASSAR_OU_PAGAR:
+            return BOTAO_PASSAR_OU_PAGAR;
+
+        case TUTORIAL_APOSTAR:
+            return BOTAO_APOSTAR;
+
+        case TUTORIAL_TRAPACEAR:
+            if (tela_de_trapacas == TRAPACAS_FECHADAS)
+                return BOTAO_TRAPACAS;
+
+            if (tela_de_trapacas == TRAPACAS_RISCO)
+                return BOTAO_CONTINUAR_TRAPACA;
+
+            /* Na lista, primeiro a linha da trapaça; com ela escolhida, o USAR. */
+            for (int g = 0; g < GRUPOS_DE_TRAPACA; g++) {
+                if (PEDIDO_DO_GRUPO[g] == passo->trapaca)
+                    return g == grupo_destacado ? BOTAO_USAR : BOTAO_TRAPACA + g;
+            }
+            break;
+
+        case TUTORIAL_PUXAR_GATILHO:
+            return BOTAO_CONTINUAR;
+    }
+
+    return BOTAO_NENHUM;
+}
+
+static void acender_com_folga(Rectangle area, float folga)
+{
+    if (total_de_areas_acesas < AREAS_ACESAS_MAXIMAS)
+        areas_acesas[total_de_areas_acesas++] = com_folga(area, folga);
+}
+
+static void acender(Rectangle area)
+{
+    acender_com_folga(area, 8.0f);
+}
+
+/** Marca as partes da mesa de que o passo fala. Os botões da vez já precisam estar registrados. */
+static void acender_o_destaque(const TutorialPasso *passo, const Partida *partida)
+{
+    int no_board = (int)partida->mao.cartas_no_board;
+    Rectangle area;
+
+    total_de_areas_acesas = 0;
+
+    switch (passo->destaque) {
+        case DESTAQUE_NENHUM:
+        case DESTAQUE_MESA:
+            break;
+
+        case DESTAQUE_FICHAS:
+            acender(AREA_DAS_FICHAS_DO_JOGADOR);
+            acender(AREA_DAS_FICHAS_DO_ADVERSARIO);
+            break;
+
+        case DESTAQUE_SUAS_CARTAS:
+            acender(unir_areas(AREAS_DO_JOGADOR[0], AREAS_DO_JOGADOR[1]));
+            break;
+
+        case DESTAQUE_POTE:
+            acender(AREA_DO_POTE);
+            acender(AREA_DA_APOSTA_DO_JOGADOR);
+            acender(AREA_DA_APOSTA_DO_ADVERSARIO);
+            break;
+
+        case DESTAQUE_CARTAS_DA_MESA:
+            if (no_board > 0) {
+                acender(unir_areas(area_da_carta_do_board(0), area_da_carta_do_board(no_board - 1)));
+                acender(unir_areas(AREAS_DO_JOGADOR[0], AREAS_DO_JOGADOR[1]));
+                acender(AREA_DA_MELHOR_MAO);
+            }
+            break;
+
+        case DESTAQUE_SUSPEITA:
+            acender(AREA_DA_SUSPEITA);
+            break;
+
+        case DESTAQUE_TAREFA:
+            if (!area_do_botao(botao_da_tarefa(passo), &area))
+                break;
+
+            /* O seletor do valor faz parte de apostar. Ele fica 8 px acima do botão, e com
+             * metade da folga de sempre as duas molduras encostam em vez de se cruzar. */
+            if (passo->tarefa == TUTORIAL_APOSTAR && seletor_da_aposta_visivel) {
+                acender_com_folga(seletor_da_aposta.area, 4.0f);
+                acender_com_folga(area, 4.0f);
+            } else {
+                acender(area);
+            }
+            break;
+    }
+}
+
+/** Insertion Sort de poucos valores, do menor para o maior. */
+static void ordenar_cortes(float *valores, int quantidade)
+{
+    for (int i = 1; i < quantidade; i++) {
+        float valor = valores[i];
+        int j = i;
+
+        for (; j > 0 && valores[j - 1] > valor; j--)
+            valores[j] = valores[j - 1];
+
+        valores[j] = valor;
+    }
+}
+
+/**
+ * Pinta a tela inteira, menos as áreas acesas. As bordas delas cortam a tela em
+ * linhas e colunas, e cada pedaço fica todo dentro ou todo fora de uma área.
+ */
+static void pintar_fora_das_areas_acesas(Color cor)
+{
+    float x[2 * AREAS_ACESAS_MAXIMAS + 2] = { 0.0f, (float)LARGURA_TELA };
+    float y[2 * AREAS_ACESAS_MAXIMAS + 2] = { 0.0f, (float)ALTURA_TELA };
+    int cortes = 2;
+
+    for (int i = 0; i < total_de_areas_acesas; i++) {
+        x[cortes] = areas_acesas[i].x;
+        y[cortes++] = areas_acesas[i].y;
+        x[cortes] = areas_acesas[i].x + areas_acesas[i].width;
+        y[cortes++] = areas_acesas[i].y + areas_acesas[i].height;
+    }
+
+    ordenar_cortes(x, cortes);
+    ordenar_cortes(y, cortes);
+
+    for (int linha = 0; linha + 1 < cortes; linha++) {
+        for (int coluna = 0; coluna + 1 < cortes; coluna++) {
+            Rectangle pedaco = { x[coluna], y[linha], x[coluna + 1] - x[coluna], y[linha + 1] - y[linha] };
+            Vector2 meio = { pedaco.x + pedaco.width / 2.0f, pedaco.y + pedaco.height / 2.0f };
+            bool aceso = pedaco.width <= 0.0f || pedaco.height <= 0.0f;
+
+            for (int i = 0; i < total_de_areas_acesas; i++)
+                aceso = aceso || CheckCollisionPointRec(meio, areas_acesas[i]);
+
+            if (!aceso)
+                DrawRectangleRec(pedaco, cor);
+        }
+    }
+}
+
+/** Moldura que pulsa em volta do que o guia aponta. */
+static void moldura_do_guia(Rectangle area)
+{
+    float pulso = 0.5f + 0.5f * sinf((float)GetTime() * 4.0f);
+
+    DrawRectangleLinesEx(area, 3.0f, Fade(PAINEL_OURO_VIVO, 0.45f + 0.55f * pulso));
+}
+
+/**
+ * Escurece a mesa em volta do que o passo mostra. Vem antes de MÃOS e MENU, que
+ * valem o tutorial inteiro, e some aos poucos quando outra tela abre por cima.
+ */
+static void escurecer_em_volta_do_passo(const Partida *partida)
+{
+    bool na_mesa = guia_a_vista != NULL && tela_de_trapacas == TRAPACAS_FECHADAS &&
+                   partida->situacao != PARTIDA_ROLETA;
+    float alvo = na_mesa && guia_a_vista->destaque != DESTAQUE_MESA ? 1.0f : 0.0f;
+
+    if (guia == NULL)
+        return;
+
+    if (na_mesa)
+        acender_o_destaque(guia_a_vista, partida);
+
+    escuro_do_guia += (alvo - escuro_do_guia) * passo_do_quadro(10.0f);
+
+    if (escuro_do_guia > 0.01f)
+        pintar_fora_das_areas_acesas(Fade(BLACK, 0.66f * escuro_do_guia));
+
+    if (na_mesa) {
+        for (int i = 0; i < total_de_areas_acesas; i++)
+            moldura_do_guia(areas_acesas[i]);
+    }
+}
+
+/** Faixa do guia por cima de outra tela: só o texto, centralizado na altura. */
+static void desenhar_faixa_do_guia(Rectangle area, const char *texto, int tamanho)
+{
+    int linhas = 1 + texto_medir(texto, tamanho) / (int)(area.width - 40.0f);
+    float altura = (float)(linhas * (tamanho + tamanho / 3) - tamanho / 3);
+
+    painel_desenhar(area, 1.0f);
+    painel_texto_quebrado(texto, (Rectangle){ area.x + 20.0f, area.y + (area.height - altura) / 2.0f,
+                                              area.width - 40.0f, altura }, tamanho, PAINEL_TEXTO);
+}
+
+/**
+ * A caixa do passo. Na mesa e na roleta, ela tem o título, o número do passo, o
+ * texto e, nos passos de ler, o botão de seguir. Nas telas das trapaças, que
+ * ocupam quase tudo, vira uma faixa com o texto daquela tela.
+ */
+static void desenhar_caixa_do_guia(const Partida *partida)
+{
+    const TutorialPasso *passo = guia_a_vista;
+    Rectangle area = partida->situacao == PARTIDA_ROLETA ? (Rectangle){ 70.0f, 16.0f, 560.0f, 138.0f }
+                                                         : (Rectangle){ 32.0f, 14.0f, 1000.0f, 112.0f };
+    float abertura;
+    float conteudo;
+    float largura;
+    char numero[32];
+
+    if (tela_de_trapacas != TRAPACAS_FECHADAS) {
+        desenhar_faixa_do_guia((Rectangle){ 32.0f, 8.0f, 1216.0f, 62.0f },
+                               tela_de_trapacas == TRAPACAS_RISCO ? passo->texto_no_risco : passo->texto_na_tela, 18);
+        return;
+    }
+
+    abertura = painel_suave(painel_progresso(inicio_do_guia, 0.25));
+    conteudo = painel_suave(painel_progresso(inicio_do_passo, 0.25));
+    largura = area.width - 48.0f - (passo->tarefa == TUTORIAL_LER ? 210.0f : 0.0f);
+
+    painel_desenhar(area, abertura);
+    texto_desenhar(passo->titulo, (int)(area.x + 24.0f), (int)(area.y + 14.0f), 22, Fade(PAINEL_OURO_VIVO, conteudo));
+    snprintf(numero, sizeof numero, "%d de %d", guia_numero, guia_total);
+    texto_a_direita(numero, area.x + area.width - 24.0f, area.y + 18.0f, 15, Fade(PAINEL_TEXTO_SUAVE, abertura));
+    painel_texto_quebrado(passo->texto, (Rectangle){ area.x + 24.0f, area.y + 46.0f, largura, area.height - 56.0f },
+                          18, Fade(PAINEL_TEXTO, conteudo));
+
+    if (passo->tarefa == TUTORIAL_LER)
+        botao_de_painel((Rectangle){ area.x + area.width - 204.0f, area.y + area.height - 64.0f, 180.0f, 46.0f },
+                        guia_numero == guia_total ? "CONCLUIR" : "CONTINUAR", 19, true, true, BOTAO_CONTINUAR);
+}
+
+/** A caixa do passo e a moldura no botão dele, por cima da mesa, das trapaças ou da roleta. */
+static void desenhar_guia(const Partida *partida)
+{
+    Rectangle botao;
+
+    if (guia_a_vista == NULL)
+        return;
+
+    desenhar_caixa_do_guia(partida);
+
+    /* Na mesa, o destaque já contornou o botão da vez; falta o MÃOS, que fica fora do escuro. */
+    if ((tela_de_trapacas != TRAPACAS_FECHADAS || partida->situacao == PARTIDA_ROLETA ||
+         guia_a_vista->tarefa == TUTORIAL_VER_CARTILHA) &&
+        area_do_botao(botao_da_tarefa(guia_a_vista), &botao))
+        moldura_do_guia(com_folga(botao, 6.0f));
+}
+
+/** No passo da cartilha, a faixa com o texto e a moldura no botão que volta à mesa, por cima dela. */
+static void desenhar_guia_na_cartilha(void)
+{
+    Rectangle botao;
+
+    if (!cartilha_aberta || guia_a_vista == NULL || guia_a_vista->tarefa != TUTORIAL_VER_CARTILHA)
+        return;
+
+    desenhar_faixa_do_guia((Rectangle){ 32.0f, 2.0f, 1216.0f, 34.0f }, guia_a_vista->texto_na_tela, 17);
+
+    if (area_do_botao(botao_da_tarefa(guia_a_vista), &botao))
+        moldura_do_guia(com_folga(botao, 6.0f));
+}
+
 void interface_mesa_desenhar(const Partida *partida, PokerChips aposta_escolhida)
 {
     const Mao *mao = &partida->mao;
@@ -3338,6 +3888,7 @@ void interface_mesa_desenhar(const Partida *partida, PokerChips aposta_escolhida
                              (animacoes_ativas() || GetTime() - inicio_da_revelacao < 1.5);
 
     registrar_disponibilidade(partida);
+    atualizar_guia(partida);
     jogador_tem_mao = categoria_da_mao_do_jogador(partida, &categoria_do_jogador_vista);
 
     if (cartilha_aberta && cartilha_segue_a_mao && jogador_tem_mao) {
@@ -3406,14 +3957,16 @@ void interface_mesa_desenhar(const Partida *partida, PokerChips aposta_escolhida
 
     cartas_do_adversario_visiveis = adversario_recebeu_cartas && mao->situacao != MAO_VAZIA &&
                                     !adversario_mostra_as_cartas(mao);
-    desenhar_contador((Rectangle){ 554.0f, 184.0f, 172.0f, 60.0f }, "POTE", poker_pot(mesa));
-    desenhar_contador((Rectangle){ 30.0f, 526.0f, 200.0f, 62.0f }, "FICHAS",
+    desenhar_contador(AREA_DO_POTE, "POTE", apostas_mesa_pote_do_centro(partida));
+    desenhar_contador(AREA_DAS_FICHAS_DO_JOGADOR, "FICHAS",
                       terminou ? partida->torneio.fichas_jogador : mesa->player[TORNEIO_ASSENTO_JOGADOR].chips);
-    desenhar_contador((Rectangle){ 1050.0f, 526.0f, 200.0f, 62.0f }, "FICHAS",
+    desenhar_contador(AREA_DAS_FICHAS_DO_ADVERSARIO, "FICHAS",
                       terminou ? partida->torneio.fichas_adversario : mesa->player[TORNEIO_ASSENTO_ADVERSARIO].chips);
+    apostas_mesa_desenhar(partida, AREA_DAS_FICHAS_DO_JOGADOR, AREA_DAS_FICHAS_DO_ADVERSARIO, AREA_DO_POTE);
 
     desenhar_cartas_da_mesa(partida);
-    desenhar_mao_ordenada(partida);
+    desenhar_melhor_mao(partida);
+    desenhar_resultado_do_showdown(partida);
     animacoes_desenhar();
 
     switch (situacao_mostrada) {
@@ -3429,7 +3982,8 @@ void interface_mesa_desenhar(const Partida *partida, PokerChips aposta_escolhida
             break;
 
         case PARTIDA_MAO_ENCERRADA:
-            botao_unico_da_mesa("PRÓXIMA MÃO", BOTAO_CONTINUAR);
+            if (guia == NULL)
+                botao_unico_da_mesa("PRÓXIMA MÃO", BOTAO_CONTINUAR);
             break;
 
         case PARTIDA_CONFRONTO_VENCIDO:
@@ -3460,6 +4014,8 @@ void interface_mesa_desenhar(const Partida *partida, PokerChips aposta_escolhida
     if (situacao_mostrada != PARTIDA_ROLETA)
         desenhar_suspeita_na_mesa(partida);
 
+    escurecer_em_volta_do_passo(partida);
+
     /* A cartilha das mãos e a volta ao menu ficam sozinhas no alto da tela. A cartilha
      * não abre na revelação do showdown que decide o confronto: ela dura 1,5 s no
      * relógio e passaria escondida atrás da cartilha. */
@@ -3476,10 +4032,12 @@ void interface_mesa_desenhar(const Partida *partida, PokerChips aposta_escolhida
     desenhar_recado();
     desenhar_carta_ampliada();
     desenhar_aviso(partida);
+    desenhar_guia(partida);
 
     /* O M vale o mesmo que o botão MÃOS: só abre a cartilha se o botão ficou clicável,
      * sem uma tela das trapaças, um aviso, a carta marcada ampliada ou a roleta por cima. */
     cartilha_disponivel = botao_registrado(BOTAO_CARTILHA);
     desenhar_cartilha();
+    desenhar_guia_na_cartilha();
     terminar_desenho();
 }

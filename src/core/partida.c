@@ -232,19 +232,25 @@ static void avisar_marcadas_do_adversario(Partida *partida)
  * situação da partida a ela. O registro da mão recomeça vazio. A carta da
  * manga fica fora do baralho, o suborno que esperava esta mão entrega a carta
  * ao jogador e as cartas marcadas que caíram com o adversário são avisadas.
+ *
+ * @param topo cartas que vão para o topo do baralho (ver
+ * partida_iniciar_com_cartas), ou NULL; sem elas, quantidade_no_topo é 0.
  */
-static bool abrir_mao(Partida *partida)
+static bool abrir_mao(Partida *partida, const PokerCard *topo, size_t quantidade_no_topo)
 {
     CheatState *cheats = &partida->cheats;
     MaoAjustes ajustes = {
         .reservar_carta = true,
-        .carta_reservada = cheats->carta_na_manga
+        .carta_reservada = cheats->carta_na_manga,
+        .cartas_no_topo = topo,
+        .quantidade_no_topo = quantidade_no_topo
     };
     bool suborno = cheats->carta_comprada_pendente && cheats->destino_carta_comprada == 1;
 
     partida->roleta_motivo = ROLETA_NENHUMA;
     partida->quantidade_no_registro = 0;
-    partida->registro_perdido = false;
+    /* A semente não refaz um baralho com cartas combinadas. */
+    partida->registro_perdido = quantidade_no_topo > 0;
     sincronizar_embriaguez(partida);
 
     if (suborno) {
@@ -294,8 +300,9 @@ static unsigned proximo_sorteio(uint64_t *estado)
 /**
  * Inicia a mão seguinte do torneio. Guarda o torneio e o risco como estão e
  * sorteia a semente do baralho da mão, para que ela possa ser refeita depois.
+ * As cartas do topo são as de abrir_mao.
  */
-static bool iniciar_mao(Partida *partida)
+static bool iniciar_mao(Partida *partida, const PokerCard *topo, size_t quantidade_no_topo)
 {
     /* Os usos do cúmplice valem por nível de blind: um nível novo recomeça a conta. */
     if (partida->torneio.maos_jogadas % TORNEIO_MAOS_POR_NIVEL == 0) {
@@ -309,7 +316,7 @@ static bool iniciar_mao(Partida *partida)
     partida->estado_do_risco_da_mao = partida->estado_do_risco;
     partida->semente_da_mao = proximo_sorteio(&partida->estado_das_sementes);
     srand(partida->semente_da_mao);
-    return abrir_mao(partida);
+    return abrir_mao(partida, topo, quantidade_no_topo);
 }
 
 /** Acrescenta uma entrada ao registro da mão, ou marca o registro como perdido se cheio. */
@@ -390,6 +397,16 @@ static void preparar_partida(Partida *partida, uint64_t estado_acao, uint64_t es
 
 bool partida_iniciar(Partida *partida, unsigned semente)
 {
+    return partida_iniciar_com_cartas(partida, semente, NULL, 0);
+}
+
+bool partida_iniciar_com_cartas(
+    Partida *partida,
+    unsigned semente,
+    const PokerCard *cartas,
+    size_t quantidade
+)
+{
     PokerAIRng rng_acao;
     PokerAIRng rng_equidade;
 
@@ -407,7 +424,7 @@ bool partida_iniciar(Partida *partida, unsigned semente)
     cheat_init_state(&partida->cheats);
     torneio_iniciar(&partida->torneio);
 
-    if (iniciar_mao(partida)) {
+    if (iniciar_mao(partida, cartas, quantidade)) {
         return true;
     }
 
@@ -548,6 +565,21 @@ PokerStatus partida_agir_adversario(Partida *partida, PokerAIDecisionInfo *info_
     return atualizar_situacao(partida) ? POKER_OK : POKER_ERR_STATE;
 }
 
+PokerStatus partida_agir_adversario_com(Partida *partida, PokerAction acao)
+{
+    if (partida == NULL) {
+        return POKER_ERR_ARGUMENT;
+    }
+
+    if (partida->situacao != PARTIDA_VEZ_DO_ADVERSARIO) {
+        return partida->situacao == PARTIDA_VEZ_DO_JOGADOR
+            ? POKER_ERR_TURN
+            : POKER_ERR_STATE;
+    }
+
+    return aplicar_acao(partida, acao);
+}
+
 bool partida_continuar(Partida *partida)
 {
     if (partida == NULL) {
@@ -561,14 +593,26 @@ bool partida_continuar(Partida *partida)
 
         prob_avancar_mesa(&partida->risco);
         normalizar_mesa(&partida->cheats);
-        return iniciar_mao(partida);
+        return iniciar_mao(partida, NULL, 0);
     }
 
     if (partida->situacao == PARTIDA_MAO_ENCERRADA) {
-        return iniciar_mao(partida);
+        return iniciar_mao(partida, NULL, 0);
     }
 
     return false;
+}
+
+/**
+ * Puxa o gatilho com o tambor dado. A roleta sorteia pelo rand; semeá-lo com o
+ * gerador da partida deixa o resultado reproduzível.
+ *
+ * @return true se a arma disparou.
+ */
+static bool disparar(uint64_t *estado, SistemaRisco *risco)
+{
+    srand(proximo_sorteio(estado));
+    return prob_jogar_roleta_russa(risco);
 }
 
 bool partida_puxar_gatilho(Partida *partida)
@@ -583,9 +627,7 @@ bool partida_puxar_gatilho(Partida *partida)
     evento.roleta.por_falencia = partida->roleta_motivo == ROLETA_FALENCIA;
     evento.roleta.balas_antes = partida->risco.balas_roleta;
 
-    /* A roleta sorteia pelo rand; semeá-lo com o gerador da partida a deixa reproduzível. */
-    srand(proximo_sorteio(&partida->estado_do_risco));
-    morreu = prob_jogar_roleta_russa(&partida->risco);
+    morreu = disparar(&partida->estado_do_risco, &partida->risco);
 
     evento.roleta.morreu = morreu;
     evento.roleta.balas_depois = partida->risco.balas_roleta;
@@ -603,6 +645,36 @@ bool partida_puxar_gatilho(Partida *partida)
 
     partida->roleta_motivo = ROLETA_NENHUMA;
     return true;
+}
+
+/** Quantos sorteios se pula, no máximo, à procura do resultado combinado. */
+#define SORTEIOS_PARA_COMBINAR 4096
+
+bool partida_combinar_gatilho(Partida *partida, bool morrer)
+{
+    uint64_t estado;
+
+    if (partida == NULL) {
+        return false;
+    }
+
+    estado = partida->estado_do_risco;
+
+    for (int i = 0; i < SORTEIOS_PARA_COMBINAR; i++) {
+        /* O ensaio é em cópias: a partida só muda quando o resultado serve. */
+        uint64_t ensaio = estado;
+        SistemaRisco risco = partida->risco;
+
+        if (disparar(&ensaio, &risco) == morrer) {
+            partida->estado_do_risco = estado;
+            partida->registro_perdido = true;
+            return true;
+        }
+
+        estado = ensaio;
+    }
+
+    return false;
 }
 
 PokerStatus partida_acoes_legais(const Partida *partida, PokerLegalActions *out)
@@ -833,11 +905,63 @@ static PokerCategory categoria_do_adversario(const Mao *mao)
     return cartas[0].rank == cartas[1].rank ? POKER_ONE_PAIR : POKER_HIGH_CARD;
 }
 
+/** O que a sorte decide numa trapaça: se o dealer recusa o suborno e se o jogador é pego. */
+typedef struct {
+    bool recusou;
+    bool pego;
+} SorteioDaTrapaca;
+
 /**
- * Executa um pedido já validado: sorteia a recusa do dealer (só no suborno) e
- * a descoberta, chama a trapaça de gameplay/trapacas.h, acerta o total da mão
- * com o que foi pago e aplica o efeito. Os dois sorteios saem sempre, e nessa
- * ordem, para que refazer a mão gaste o gerador igual.
+ * Sorteia uma trapaça: a recusa do dealer (só no suborno) e a descoberta. Os
+ * dois sorteios saem sempre, e nessa ordem, para que refazer a mão gaste o
+ * gerador igual.
+ *
+ * @param chance chance de ser descoberto, em %.
+ */
+static SorteioDaTrapaca sortear_trapaca(uint64_t *estado, TipoDePedido tipo, int chance)
+{
+    SorteioDaTrapaca sorteio = {false, false};
+
+    if (tipo == PEDIDO_SUBORNO_MESA || tipo == PEDIDO_SUBORNO_MAO || tipo == PEDIDO_SUBORNO_VER) {
+        sorteio.recusou = proximo_sorteio(estado) % 100u <
+                          (unsigned)PARTIDA_CHANCE_DO_DEALER_RECUSAR;
+    }
+
+    sorteio.pego = proximo_sorteio(estado) % 100u + 1u <= (unsigned)chance;
+    return sorteio;
+}
+
+bool partida_combinar_trapaca(Partida *partida, TipoDePedido tipo, bool descoberta)
+{
+    int chance = partida_chance_de_descoberta(partida, tipo);
+    uint64_t estado;
+
+    if (chance < 0) {
+        return false;
+    }
+
+    estado = partida->estado_do_risco;
+
+    for (int i = 0; i < SORTEIOS_PARA_COMBINAR; i++) {
+        uint64_t ensaio = estado;
+        SorteioDaTrapaca sorteio = sortear_trapaca(&ensaio, tipo, chance);
+
+        if (!sorteio.recusou && sorteio.pego == descoberta) {
+            partida->estado_do_risco = estado;
+            partida->registro_perdido = true;
+            return true;
+        }
+
+        estado = ensaio;
+    }
+
+    return false;
+}
+
+/**
+ * Executa um pedido já validado: sorteia a recusa do dealer e a descoberta,
+ * chama a trapaça de gameplay/trapacas.h, acerta o total da mão com o que foi
+ * pago e aplica o efeito.
  */
 static CheatResult executar_pedido(Partida *partida, PedidoTrapaca pedido)
 {
@@ -848,21 +972,13 @@ static CheatResult executar_pedido(Partida *partida, PedidoTrapaca pedido)
     PokerChips base = torneio_fichas_iniciais_adversario(partida->torneio.confronto) /
                       PARTIDA_SUBORNO_DIVISOR;
     PokerChips fichas_antes[2] = {mesa->player[0].chips, mesa->player[1].chips};
-    int chance = partida_chance_de_descoberta(partida, pedido.tipo);
-    bool suborno = pedido.tipo == PEDIDO_SUBORNO_MESA || pedido.tipo == PEDIDO_SUBORNO_MAO ||
-                   pedido.tipo == PEDIDO_SUBORNO_VER;
-    bool recusou = false;
-    bool pego;
+    SorteioDaTrapaca sorteio = sortear_trapaca(&partida->estado_do_risco, pedido.tipo,
+                                               partida_chance_de_descoberta(partida, pedido.tipo));
+    bool recusou = sorteio.recusou;
+    bool pego = sorteio.pego;
     CheatResult resultado = TRAPACA_RECUSADA;
     EventoTrapaca dados = {.pedido = pedido.tipo};
     PokerCard sem_carta = {0, POKER_CLUBS};
-
-    if (suborno) {
-        recusou = proximo_sorteio(&partida->estado_do_risco) % 100u <
-                  (unsigned)PARTIDA_CHANCE_DO_DEALER_RECUSAR;
-    }
-
-    pego = proximo_sorteio(&partida->estado_do_risco) % 100u + 1u <= (unsigned)chance;
 
     switch (pedido.tipo) {
         case PEDIDO_BEBIDA:
@@ -1189,7 +1305,7 @@ bool partida_restaurar(Partida *partida, const PartidaSalva *salva)
     partida->ia.style = partida_estilo_do_adversario(&partida->torneio_da_mao);
 
     srand(salva->semente_da_mao);
-    refeita = abrir_mao(partida);
+    refeita = abrir_mao(partida, NULL, 0);
 
     for (size_t i = 0; refeita && i < salva->quantidade_no_registro; i++) {
         const RegistroDaMao *entrada = &salva->registro[i];

@@ -935,6 +935,140 @@ static void test_carta_forcada_recusa_pedidos_invalidos(void)
     mao_liberar(&mao);
 }
 
+/** Leva a mão do começo ao river, sem apostas além dos blinds. */
+static void ir_ao_river(Mao *mao)
+{
+    while (mao->cartas_no_board < MAO_CARTAS_NO_BOARD) {
+        PokerLegalActions legais;
+
+        CHECK(mao->situacao == MAO_EM_ANDAMENTO);
+        CHECK(poker_legal_actions(&mao->mesa, mao->mesa.actor, &legais) == POKER_OK);
+        CHECK(mao_agir(mao, legais.check ? PASSAR : PAGAR) == POKER_OK);
+    }
+}
+
+static void test_cartas_no_topo_saem_na_ordem_dada(void)
+{
+    static const PokerCard TOPO[] = {
+        {14, POKER_SPADES}, {13, POKER_DIAMONDS}, {11, POKER_SPADES}, {9, POKER_DIAMONDS},
+        {3, POKER_DIAMONDS}, {11, POKER_DIAMONDS}, {13, POKER_CLUBS}, {4, POKER_SPADES},
+        {6, POKER_HEARTS}, {14, POKER_HEARTS},
+        {9, POKER_CLUBS}, {8, POKER_CLUBS}
+    };
+    const size_t total = sizeof TOPO / sizeof TOPO[0];
+
+    for (unsigned semente = 1; semente <= SEMENTES; semente++) {
+        for (int dealer = 0; dealer < 2; dealer++) {
+            MaoAjustes ajustes = {
+                .reservar_carta = true,
+                .carta_reservada = {2, POKER_CLUBS},
+                .cartas_no_topo = TOPO,
+                .quantidade_no_topo = total
+            };
+            Torneio torneio;
+            Mao mao = {0};
+
+            torneio_iniciar(&torneio);
+            torneio.dealer = dealer;
+            srand(semente);
+            CHECK(mao_iniciar_com_ajustes(&mao, &torneio, NULL, &ajustes));
+
+            /* Uma para cada um, a começar pelo dealer, e mais uma para cada. */
+            CHECK(mesma_carta(mao.cartas[dealer][0], TOPO[0]));
+            CHECK(mesma_carta(mao.cartas[1 - dealer][0], TOPO[1]));
+            CHECK(mesma_carta(mao.cartas[dealer][1], TOPO[2]));
+            CHECK(mesma_carta(mao.cartas[1 - dealer][1], TOPO[3]));
+            CHECK(mao.baralho.count == 47);
+
+            /* As queimadas (4, 8 e 10) ficam de fora da mesa. */
+            ir_ao_river(&mao);
+            CHECK(mesma_carta(mao.board[0], TOPO[5]));
+            CHECK(mesma_carta(mao.board[1], TOPO[6]));
+            CHECK(mesma_carta(mao.board[2], TOPO[7]));
+            CHECK(mesma_carta(mao.board[3], TOPO[9]));
+            CHECK(mesma_carta(mao.board[4], TOPO[11]));
+            CHECK(cartas_distintas(&mao));
+
+            for (size_t i = 0; i < total; i++) {
+                CHECK(!deck_contains(&mao.baralho, TOPO[i]));
+            }
+
+            mao_liberar(&mao);
+        }
+    }
+}
+
+static void test_poucas_cartas_no_topo_deixam_o_resto_embaralhado(void)
+{
+    static const PokerCard TOPO[] = {{14, POKER_SPADES}, {13, POKER_DIAMONDS}};
+    bool mudou = false;
+    PokerCard terceira = {0, POKER_CLUBS};
+
+    for (unsigned semente = 1; semente <= SEMENTES; semente++) {
+        MaoAjustes ajustes = {.cartas_no_topo = TOPO, .quantidade_no_topo = 2};
+        Mao mao = {0};
+        PokerCard carta;
+
+        CHECK(iniciar_com_semente(&mao, semente, &ajustes, NULL));
+        CHECK(mesma_carta(mao.cartas[TORNEIO_ASSENTO_JOGADOR][0], TOPO[0]));
+        CHECK(mesma_carta(mao.cartas[TORNEIO_ASSENTO_ADVERSARIO][0], TOPO[1]));
+        CHECK(cartas_distintas(&mao));
+
+        carta = mao.cartas[TORNEIO_ASSENTO_JOGADOR][1];
+        mudou = mudou || (semente > 1 && !mesma_carta(carta, terceira));
+        terceira = carta;
+        mao_liberar(&mao);
+    }
+
+    CHECK(mudou);
+}
+
+static void test_cartas_no_topo_recusa_pedidos_invalidos(void)
+{
+    static const PokerCard REPETIDA[] = {{14, POKER_SPADES}, {14, POKER_SPADES}};
+    static const PokerCard INVALIDA[] = {{1, POKER_SPADES}};
+    static const PokerCard RESERVADA[] = {{2, POKER_CLUBS}};
+    MaoAjustes ajustes = {.cartas_no_topo = REPETIDA, .quantidade_no_topo = 2};
+    Mao referencia = {0};
+    Mao mao = {0};
+
+    CHECK(!iniciar_com_semente(&mao, 1, &ajustes, NULL));
+    CHECK(mao.situacao == MAO_VAZIA && mao.baralho.head == NULL);
+
+    ajustes = (MaoAjustes){.cartas_no_topo = INVALIDA, .quantidade_no_topo = 1};
+    CHECK(!iniciar_com_semente(&mao, 1, &ajustes, NULL));
+    ajustes = (MaoAjustes){.cartas_no_topo = NULL, .quantidade_no_topo = 1};
+    CHECK(!iniciar_com_semente(&mao, 1, &ajustes, NULL));
+
+    /* A carta reservada já saiu do baralho; sem a reserva, ela pode ir para o topo. */
+    ajustes = (MaoAjustes){
+        .reservar_carta = true,
+        .carta_reservada = {2, POKER_CLUBS},
+        .cartas_no_topo = RESERVADA,
+        .quantidade_no_topo = 1
+    };
+    CHECK(!iniciar_com_semente(&mao, 1, &ajustes, NULL));
+    CHECK(mao.situacao == MAO_VAZIA && mao.baralho.head == NULL);
+    ajustes.reservar_carta = false;
+    CHECK(iniciar_com_semente(&mao, 1, &ajustes, NULL));
+    CHECK(mesma_carta(mao.cartas[TORNEIO_ASSENTO_JOGADOR][0], RESERVADA[0]));
+    mao_liberar(&mao);
+
+    /* Com zero cartas, o baralho sai como sairia sem ajuste nenhum. */
+    ajustes = (MaoAjustes){.cartas_no_topo = REPETIDA, .quantidade_no_topo = 0};
+    CHECK(iniciar_com_semente(&referencia, 5, NULL, NULL));
+    CHECK(iniciar_com_semente(&mao, 5, &ajustes, NULL));
+
+    for (int assento = 0; assento < 2; assento++) {
+        for (int i = 0; i < 2; i++) {
+            CHECK(mesma_carta(mao.cartas[assento][i], referencia.cartas[assento][i]));
+        }
+    }
+
+    mao_liberar(&mao);
+    mao_liberar(&referencia);
+}
+
 static void test_torneio_completo_com_acoes_aleatorias(void)
 {
     int confrontos_vencidos = 0;
@@ -1028,6 +1162,9 @@ int main(void)
     test_carta_dada_ao_jogador_troca_a_primeira_carta_dele();
     test_carta_forcada_entra_como_primeira_da_proxima_rua();
     test_carta_forcada_recusa_pedidos_invalidos();
+    test_cartas_no_topo_saem_na_ordem_dada();
+    test_poucas_cartas_no_topo_deixam_o_resto_embaralhado();
+    test_cartas_no_topo_recusa_pedidos_invalidos();
     test_torneio_completo_com_acoes_aleatorias();
     puts("OK: mao completa com baralho, motor e torneio (desistencia, river, all-in em cada rua, stacks curtos, ajustes de carta e torneios inteiros).");
     return EXIT_SUCCESS;
