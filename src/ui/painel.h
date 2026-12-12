@@ -75,8 +75,8 @@ int painel_texto_quebrado(const char *texto, Rectangle area, int tamanho, Color 
 void painel_vinheta(int largura, int altura, Color cor, float intensidade);
 
 /**
- * Botão com moldura. Quem chama decide se o mouse está sobre ele e registra
- * a área para o clique.
+ * Botão com moldura, com o rótulo em negrito. Quem chama decide se o mouse
+ * está sobre ele e registra a área para o clique.
  *
  * @param principal true para o botão vermelho de ação.
  * @param ativo false desenha o botão apagado.
